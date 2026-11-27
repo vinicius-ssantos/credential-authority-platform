@@ -7,6 +7,7 @@ MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped p
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Backlog](docs/backlog.md)
+- [GitHub tracking](docs/github-tracking.md)
 - [ADRs](docs/adr/README.md)
 - [Threat model](docs/security/threat-model.md)
 - [OpenSpec proposal](openspec/changes/bootstrap-cap-governance/proposal.md)
