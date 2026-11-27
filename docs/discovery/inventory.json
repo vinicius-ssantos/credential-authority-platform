@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "method": "fixed-marker-tracked-commit-file-counts",
+  "projects": [
+    {
+      "project": "central-mcp-gateway",
+      "status": "scanned",
+      "commit": "9fff2e0781fc98b2fac8104a9b98cc512f7dae44",
+      "references": {
+        "github": 24,
+        "oauth_oidc": 25,
+        "service_auth": 78,
+        "database": 2,
+        "cloud": 2,
+        "ai": 0,
+        "telegram": 9,
+        "signing_tls": 1
+      }
+    },
+    {
+      "project": "github-unified-mcp",
+      "status": "scanned",
+      "commit": "bdf01080c24e5a5711c5a454b7e08392015df07f",
+      "references": {
+        "github": 68,
+        "oauth_oidc": 11,
+        "service_auth": 17,
+        "database": 0,
+        "cloud": 3,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 17
+      }
+    },
+    {
+      "project": "mcp-code-runtime",
+      "status": "scanned",
+      "commit": "bbaade6f10162afc6929200a1ad59e22b4117016",
+      "references": {
+        "github": 1,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 0,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "mcp-dev-workspace",
+      "status": "scanned",
+      "commit": "df839ce129c8d4fc081a0c2da8d7cfca19da74af",
+      "references": {
+        "github": 3,
+        "oauth_oidc": 0,
+        "service_auth": 15,
+        "database": 0,
+        "cloud": 4,
+        "ai": 2,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "ci-self-hosted-runner",
+      "status": "scanned",
+      "commit": "fe59dffa4ca90bc5f0659e03f000e3fac157c03d",
+      "references": {
+        "github": 14,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 0,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "certforge",
+      "status": "scanned",
+      "commit": "82c8a581fd77bc7b14a7d23df005254712e56e93",
+      "references": {
+        "github": 0,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 16,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "VagaDeck",
+      "status": "scanned",
+      "commit": "b3bf3e8ad50efe28d791cd021a32d10ca4b8772d",
+      "references": {
+        "github": 0,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 2,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "jobHunterAgent",
+      "status": "scanned",
+      "commit": "909a711708fad4ae7e20d5f520ff5705e2cecbe2",
+      "references": {
+        "github": 2,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 0,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 5,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "deploy-orchestrator-mcp",
+      "status": "scanned",
+      "commit": "795c2fae9f4d773fb6a246aa7b2a239154535189",
+      "references": {
+        "github": 1,
+        "oauth_oidc": 4,
+        "service_auth": 21,
+        "database": 6,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 6
+      }
+    },
+    {
+      "project": "personal-platform-infra",
+      "status": "scanned",
+      "commit": "40005547005d6eb458e719f3ddc2225119f1e5db",
+      "references": {
+        "github": 26,
+        "oauth_oidc": 4,
+        "service_auth": 41,
+        "database": 8,
+        "cloud": 2,
+        "ai": 2,
+        "telegram": 7,
+        "signing_tls": 0
+      }
+    },
+    {
+      "project": "git-authority-platform",
+      "status": "scanned",
+      "commit": "1414a13ccaabd69ca84932c672d936a7eeec98b9",
+      "references": {
+        "github": 0,
+        "oauth_oidc": 0,
+        "service_auth": 0,
+        "database": 0,
+        "cloud": 0,
+        "ai": 0,
+        "telegram": 0,
+        "signing_tls": 0
+      }
+    }
+  ],
+  "unknowns": [
+    "live credential values and validity",
+    "provider grants and scopes",
+    "untracked files and runtime configuration",
+    "history and secret scanning",
+    "dynamic names and aliases",
+    "actual usage vs documentation/test references"
+  ]
+}
