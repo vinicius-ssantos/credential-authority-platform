@@ -1,0 +1,16 @@
+schema: spec-driven
+
+context: |
+  Language: en
+  All artifacts must be written in en.
+  Keep structural headings and SHALL/MUST keywords in English.
+  Follow Agentic Engineering Standard. Never expose real secret values.
+  No production credential operations until independent qualification.
+
+rules:
+  proposal:
+    - State scope, non-goals and affected trust domains.
+  design:
+    - Include threat model, trust boundaries and rollback.
+  tasks:
+    - Link stable issue IDs and define verification.

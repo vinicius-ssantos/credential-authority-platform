@@ -1,2 +1,15 @@
-# credential-authority-platform
-Self-hosted policy-driven workload identity and credential governance for autonomous engineering.
+# Credential Authority Platform (CAP)
+
+Status: Discovery / pre-implementation. Private, self-hosted, multi-project and multi-provider identity and credential governance for autonomous engineering. Providers remain authoritative issuers. Prefer federation and short-lived credentials; no universal master token.
+
+MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped policy, lifecycle, typed proxy, audit and independent recovery. Later: ecosystem integration, other providers, discovery, drift, recommendations and exception-oriented UI. No real credentials or production migration during discovery.
+
+- [Architecture](docs/architecture.md)
+- [Roadmap](docs/roadmap.md)
+- [Backlog](docs/backlog.md)
+- [ADRs](docs/adr/README.md)
+- [Threat model](docs/security/threat-model.md)
+- [OpenSpec proposal](openspec/changes/bootstrap-cap-governance/proposal.md)
+- [References](docs/references.md)
+
+All decisions are proposed until validated and reviewed.

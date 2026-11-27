@@ -1,0 +1,448 @@
+{
+  "schemaVersion": 1,
+  "repository": "vinicius-ssantos/credential-authority-platform",
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "M0 - Discovery and feasibility",
+      "priority": "P0",
+      "exit": "Redacted inventory, reproducible comparison, sandbox plan",
+      "dependsOn": []
+    },
+    {
+      "id": "M1",
+      "title": "M1 - Architecture and governance",
+      "priority": "P0",
+      "exit": "Reviewed threat model, ADRs, OpenSpec",
+      "dependsOn": [
+        "M0"
+      ]
+    },
+    {
+      "id": "M2",
+      "title": "M2 - Secure foundation and recovery",
+      "priority": "P0",
+      "exit": "Verified identity, vault isolation, restore drill",
+      "dependsOn": [
+        "M1"
+      ]
+    },
+    {
+      "id": "M3",
+      "title": "M3 - Policy and capability model",
+      "priority": "P0",
+      "exit": "Deterministic authorization, versioned catalog",
+      "dependsOn": [
+        "M2"
+      ]
+    },
+    {
+      "id": "M4",
+      "title": "M4 - GitHub credential broker",
+      "priority": "P0",
+      "exit": "Sandbox issuance with explicit repositories and permissions",
+      "dependsOn": [
+        "M3"
+      ]
+    },
+    {
+      "id": "M5",
+      "title": "M5 - Lifecycle and revocation",
+      "priority": "P0",
+      "exit": "Verified expiry, reconciliation, rotation and revocation",
+      "dependsOn": [
+        "M4"
+      ]
+    },
+    {
+      "id": "M6",
+      "title": "M6 - Execution proxy and firewall",
+      "priority": "P0",
+      "exit": "Typed operations, bounded execution, redacted audit",
+      "dependsOn": [
+        "M5"
+      ]
+    },
+    {
+      "id": "M7",
+      "title": "M7 - Gateway integration",
+      "priority": "P1",
+      "exit": "Isolated sandbox integration preserving client identity",
+      "dependsOn": [
+        "M6"
+      ]
+    },
+    {
+      "id": "M8",
+      "title": "M8 - Git Authority integration",
+      "priority": "P1",
+      "exit": "Commit-bound independent qualification",
+      "dependsOn": [
+        "M7"
+      ]
+    },
+    {
+      "id": "M9",
+      "title": "M9 - Runtime, workspace and CI integration",
+      "priority": "P1",
+      "exit": "Task and job identities with isolated execution",
+      "dependsOn": [
+        "M8"
+      ]
+    },
+    {
+      "id": "M10",
+      "title": "M10 - Discovery and permission drift",
+      "priority": "P1",
+      "exit": "Redacted scanner and drift detection qualified",
+      "dependsOn": [
+        "M6"
+      ]
+    },
+    {
+      "id": "M11",
+      "title": "M11 - Multi-provider expansion",
+      "priority": "P2",
+      "exit": "Provider-specific contracts and limitations verified",
+      "dependsOn": [
+        "M6"
+      ]
+    },
+    {
+      "id": "M12",
+      "title": "M12 - Privilege intelligence",
+      "priority": "P2",
+      "exit": "Evidence-backed recommendations without escalation",
+      "dependsOn": [
+        "M10"
+      ]
+    },
+    {
+      "id": "M13",
+      "title": "M13 - UI/UX discovery and prototype",
+      "priority": "P2",
+      "exit": "Exception-focused prototype and owner review",
+      "dependsOn": [
+        "M10"
+      ]
+    },
+    {
+      "id": "M14",
+      "title": "M14 - Management interface",
+      "priority": "P2",
+      "exit": "Role-separated metadata-only admin UI",
+      "dependsOn": [
+        "M13"
+      ]
+    },
+    {
+      "id": "M15",
+      "title": "M15 - Production qualification",
+      "priority": "P0",
+      "exit": "Independent security review, recovery and staged migration",
+      "dependsOn": [
+        "M9",
+        "M11",
+        "M12",
+        "M14"
+      ]
+    }
+  ],
+  "issues": [
+    {
+      "id": "M0-01",
+      "milestone": "M0",
+      "title": "[M0-01] Inventory credential references",
+      "scope": "Map Gateway, Git Authority, Runtime, Workspace, runners, CertForge, VagaDeck, JobHunterAgent and deploy orchestrator; metadata only.",
+      "acceptance": "Inventory schema, redacted fixtures, coverage/unknowns and no raw secrets.",
+      "dependsOn": []
+    },
+    {
+      "id": "M0-02",
+      "milestone": "M0",
+      "title": "[M0-02] Benchmark vaults and native alternatives",
+      "scope": "Compare OpenBao, Infisical and provider-native identity with synthetic data.",
+      "acceptance": "Pinned versions, license/edition, test matrix, operator burden, adopt/build decision.",
+      "dependsOn": []
+    },
+    {
+      "id": "M0-03",
+      "milestone": "M0",
+      "title": "[M0-03] Define GitHub sandbox PoC",
+      "scope": "Design isolated test repo and minimal GitHub App, no live key yet.",
+      "acceptance": "Permission matrix, root key procedure, issuance/revocation test plan.",
+      "dependsOn": [
+        "M0-01",
+        "M0-02"
+      ]
+    },
+    {
+      "id": "M1-01",
+      "milestone": "M1",
+      "title": "[M1-01] Threat model and trust boundaries",
+      "scope": "Model malicious agents, confused deputy, runners, issuers, insiders, outages, replay and rollback.",
+      "acceptance": "Data flows, threat-control-test matrix, residual risks and independent recovery.",
+      "dependsOn": [
+        "M0-01"
+      ]
+    },
+    {
+      "id": "M1-02",
+      "milestone": "M1",
+      "title": "[M1-02] OpenSpec and governance acceptance",
+      "scope": "Review proposed ADRs, evidence requirements, branch/CI protections and engineering standard alignment.",
+      "acceptance": "Strict OpenSpec, independent review evidence where available, traceable requirements; do not weaken protections.",
+      "dependsOn": [
+        "M0-02",
+        "M1-01"
+      ]
+    },
+    {
+      "id": "M2-01",
+      "milestone": "M2",
+      "title": "[M2-01] Workload identity and project registry",
+      "scope": "Verify project/workload/environment identities through mTLS/OIDC and distinct admin identity.",
+      "acceptance": "Cross-project, invalid issuer/audience, replay and expired identity denied.",
+      "dependsOn": [
+        "M1-02"
+      ]
+    },
+    {
+      "id": "M2-02",
+      "milestone": "M2",
+      "title": "[M2-02] Vault and protected signer",
+      "scope": "Evaluate isolated custody/sign-only capabilities, no universal root token.",
+      "acceptance": "Synthetic key isolation, metadata-only DB, no secrets in logs; documented backup/unseal.",
+      "dependsOn": [
+        "M1-02"
+      ]
+    },
+    {
+      "id": "M2-03",
+      "milestone": "M2",
+      "title": "[M2-03] Independent recovery and incident response",
+      "scope": "Establish break-glass, restore and root-key compromise playbooks outside CAP.",
+      "acceptance": "Restore evidence, no resurrected revoked grants; measured recovery targets.",
+      "dependsOn": [
+        "M2-01",
+        "M2-02"
+      ]
+    },
+    {
+      "id": "M3-01",
+      "milestone": "M3",
+      "title": "[M3-01] Deterministic contextual authorization",
+      "scope": "Model identity, delegation, task, resource, policy, operation, environment and budget.",
+      "acceptance": "Default deny, no self-grant, verified context and policy version tests.",
+      "dependsOn": [
+        "M2-01"
+      ]
+    },
+    {
+      "id": "M3-02",
+      "milestone": "M3",
+      "title": "[M3-02] Provider capability catalog",
+      "scope": "Map typed GitHub operations and permissions with native constraints and unsupported cases.",
+      "acceptance": "Reviewed endpoint matrix, fail closed on unknowns, no 403-driven escalation.",
+      "dependsOn": [
+        "M3-01"
+      ]
+    },
+    {
+      "id": "M4-01",
+      "milestone": "M4",
+      "title": "[M4-01] Isolated GitHub App issuer",
+      "scope": "Use protected signer and explicit repository IDs and scope subset; opaque tokens.",
+      "acceptance": "Sandbox issuance, reject omitted/excess scopes, no raw tokens in logs.",
+      "dependsOn": [
+        "M3-02",
+        "M2-02"
+      ]
+    },
+    {
+      "id": "M4-02",
+      "milestone": "M4",
+      "title": "[M4-02] Provider contract qualification",
+      "scope": "Define issue, renew/reissue, validate, revoke and rotate semantics; bounded retries.",
+      "acceptance": "Mock and sandbox tests, no PAT fallback, honest unsupported outcomes.",
+      "dependsOn": [
+        "M4-01"
+      ]
+    },
+    {
+      "id": "M5-01",
+      "milestone": "M5",
+      "title": "[M5-01] Lease lifecycle and reconciliation",
+      "scope": "Separate authorization, token and operation TTL; cache partitioning and crash recovery.",
+      "acceptance": "State machine, idempotency/concurrency tests, unknown outcomes reconciled.",
+      "dependsOn": [
+        "M4-02"
+      ]
+    },
+    {
+      "id": "M5-02",
+      "milestone": "M5",
+      "title": "[M5-02] Rotation and verified revocation",
+      "scope": "Validate replacement before switch where supported; emergency revoke and external confirmation.",
+      "acceptance": "Fault tests, distinguish pending/confirmed/unsupported/unknown; no false revoke claims.",
+      "dependsOn": [
+        "M5-01"
+      ]
+    },
+    {
+      "id": "M6-01",
+      "milestone": "M6",
+      "title": "[M6-01] Typed execution proxy",
+      "scope": "Allowlisted operations, canonical resource validation, no arbitrary destinations or raw tokens.",
+      "acceptance": "SSRF, redirect, header and payload tests; protected refs enforced.",
+      "dependsOn": [
+        "M5-01"
+      ]
+    },
+    {
+      "id": "M6-02",
+      "milestone": "M6",
+      "title": "[M6-02] Operation firewall and audit evidence",
+      "scope": "Enforce budgets, rate limits, anti-replay, idempotency and tamper-evident audit.",
+      "acceptance": "Adversarial tests, deny critical writes on audit failure, actor/task/policy correlation.",
+      "dependsOn": [
+        "M6-01",
+        "M5-02"
+      ]
+    },
+    {
+      "id": "M7-01",
+      "milestone": "M7",
+      "title": "[M7-01] Sandbox Gateway integration",
+      "scope": "Preserve client identity and delegation; separate OAuth audiences and upstream tokens.",
+      "acceptance": "Cross-client tests, no token passthrough, reversible integration.",
+      "dependsOn": [
+        "M6-02"
+      ]
+    },
+    {
+      "id": "M8-01",
+      "milestone": "M8",
+      "title": "[M8-01] Git Authority integration",
+      "scope": "Require independent signed qualification bound to exact repository/ref/commit.",
+      "acceptance": "Reject mutated SHA, stale evidence and unqualified merge; rollback documented.",
+      "dependsOn": [
+        "M7-01"
+      ]
+    },
+    {
+      "id": "M9-01",
+      "milestone": "M9",
+      "title": "[M9-01] Runtime and Dev Workspace integration",
+      "scope": "Bind sessions to verified task/workspace; isolate untrusted code from signer/vault.",
+      "acceptance": "Cross-workspace denial, expired task tests, egress restrictions, no LLM secrets.",
+      "dependsOn": [
+        "M8-01"
+      ]
+    },
+    {
+      "id": "M9-02",
+      "milestone": "M9",
+      "title": "[M9-02] CI runner federation and isolation",
+      "scope": "Prefer native GITHUB_TOKEN/OIDC; job identities and ephemeral runner evaluation.",
+      "acceptance": "Reject untrusted workflow/ref/repo; no root keys on runners; compromise drill.",
+      "dependsOn": [
+        "M8-01"
+      ]
+    },
+    {
+      "id": "M10-01",
+      "milestone": "M10",
+      "title": "[M10-01] Redacted discovery and inventory",
+      "scope": "Use vetted scanner on authorized references/history/config metadata.",
+      "acceptance": "Seeded leak tests, no raw findings outside scanner, coverage/unknowns documented.",
+      "dependsOn": [
+        "M6-02"
+      ]
+    },
+    {
+      "id": "M10-02",
+      "milestone": "M10",
+      "title": "[M10-02] Permission drift detection",
+      "scope": "Compare approved catalog and observed provider grants/usage.",
+      "acceptance": "Detect excess/missing rights; report unsupported introspection; never expand rights.",
+      "dependsOn": [
+        "M10-01"
+      ]
+    },
+    {
+      "id": "M11-01",
+      "milestone": "M11",
+      "title": "[M11-01] PostgreSQL and Cloudflare adapters",
+      "scope": "Qualify dynamic database grants and supported token rotation in sandbox.",
+      "acceptance": "Independent contract/revocation tests and declared limitations.",
+      "dependsOn": [
+        "M6-02"
+      ]
+    },
+    {
+      "id": "M11-02",
+      "milestone": "M11",
+      "title": "[M11-02] AWS, OpenAI, OAuth and Telegram strategies",
+      "scope": "Prefer federation; static/assisted exceptions when necessary.",
+      "acceptance": "Test supported endpoints and enrollment, expiry/revocation; no unsupported UI automation.",
+      "dependsOn": [
+        "M11-01"
+      ]
+    },
+    {
+      "id": "M12-01",
+      "milestone": "M12",
+      "title": "[M12-01] Privilege intelligence",
+      "scope": "Recommend reductions and policy changes with usage evidence.",
+      "acceptance": "Rare-operation/false-positive tests, no automatic escalation, explain limitations.",
+      "dependsOn": [
+        "M10-02"
+      ]
+    },
+    {
+      "id": "M13-01",
+      "milestone": "M13",
+      "title": "[M13-01] UI/UX discovery and prototype",
+      "scope": "Map onboarding, exceptions, simulation, incident and recovery flows using mock data.",
+      "acceptance": "Prototype, accessibility/usability findings and notify owner before implementation.",
+      "dependsOn": [
+        "M10-02"
+      ]
+    },
+    {
+      "id": "M14-01",
+      "milestone": "M14",
+      "title": "[M14-01] Administrative interface",
+      "scope": "Implement approved prototype, role separation and metadata-only views.",
+      "acceptance": "Accessibility/auth tests, no secret reveal, safe simulated policy and incident controls.",
+      "dependsOn": [
+        "M13-01"
+      ]
+    },
+    {
+      "id": "M15-01",
+      "milestone": "M15",
+      "title": "[M15-01] Security, resilience and supply-chain qualification",
+      "scope": "Pin dependencies, SBOM, scans, independent adversarial review, performance and restore.",
+      "acceptance": "No open critical findings, measured SLO/RTO/RPO, signed evidence and runbooks.",
+      "dependsOn": [
+        "M9-01",
+        "M9-02",
+        "M11-02",
+        "M12-01",
+        "M14-01"
+      ]
+    },
+    {
+      "id": "M15-02",
+      "milestone": "M15",
+      "title": "[M15-02] Progressive migration",
+      "scope": "Canary and staged adoption; no production migration before qualification and scoped authorization.",
+      "acceptance": "Verified rollback, compatibility, monitoring, revocation after cutover; track exceptions.",
+      "dependsOn": [
+        "M15-01"
+      ]
+    }
+  ]
+}
