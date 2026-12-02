@@ -10,3 +10,6 @@ Revocation and key rotation latency, replay state loss, clock skew, shared trust
 After #6 qualifies, implement in isolated non-production fixtures, test cryptographic verification and adversarial cases, obtain independent review and integrate before accepting #7.
 ## Open Questions
 Select exact supported identity profiles, libraries, key rotation overlap, clock bounds and independent enrollment authority during implementation. No default trust in any external issuer.
+
+## Offline storage experiment
+A disposable SQLite fixture may exercise unique consumption, cross-connection concurrency, restart durability and storage faults. It is not the selected production replay store, does not authenticate assertions, and cannot qualify distributed isolation, trusted time, replay-store recovery or enrollment. All ID operational scenarios remain NOT RUN.
