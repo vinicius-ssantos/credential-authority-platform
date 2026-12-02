@@ -33,6 +33,26 @@ class InventoryTest(unittest.TestCase):
             for forbidden in ("SYNTHETIC_CANARY", "config.txt", "other.txt", "GITHUB_TOKEN", str(root)):
                 self.assertNotIn(forbidden, output)
 
+    def test_attributes_and_local_config_cannot_change_snapshot(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            def git(*args):
+                subprocess.run(["git", "-C", d, *args], check=True, capture_output=True)
+            git("init")
+            (root / "source.txt").write_text("GITHUB_TOKEN=synthetic\n", encoding="utf-8")
+            (root / "binary.dat").write_bytes(b"\x00GITHUB_TOKEN=synthetic")
+            git("add", ".")
+            git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "fixture")
+            before = scan(root, "fixture")
+            self.assertEqual(before["status"], "scanned")
+            self.assertEqual(before["references"]["github"], 1)
+            (root / ".gitattributes").write_text("*.txt binary\n", encoding="utf-8")
+            (root / ".git" / "info" / "attributes").write_text("*.txt binary\n", encoding="utf-8")
+            custom = root / "custom-attributes"
+            custom.write_text("*.txt binary\n", encoding="utf-8")
+            git("config", "core.attributesFile", str(custom))
+            self.assertEqual(scan(root, "fixture"), before)
+
     def test_missing_projects_are_explicit(self):
         with tempfile.TemporaryDirectory() as d:
             data = inventory(Path(d), Path(d))

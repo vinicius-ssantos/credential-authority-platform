@@ -11,6 +11,10 @@ The inventory SHALL emit only scoped project names, immutable commit IDs, aggreg
 - **WHEN** a marker appears only in an excluded secret path or untracked file
 - **THEN** the marker SHALL NOT contribute to the counts
 
+#### Scenario: Local attribute overrides
+- **WHEN** working-tree attributes, repository-local info/attributes or local Git configuration change without a new commit
+- **THEN** the same commit SHALL produce identical counts using isolated object access
+
 ### Requirement: Honest coverage
 The inventory SHALL distinguish unavailable or failed scans from successful zero counts and SHALL NOT infer active credentials or effective permissions.
 

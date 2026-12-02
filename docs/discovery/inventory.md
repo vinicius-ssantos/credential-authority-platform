@@ -12,7 +12,7 @@ py -3 -B tools/inventory.py --workspace <workspace-root> --home <home-root>
 openspec validate inventory-credential-references --strict
 ```
 
-The scanner uses fixed marker strings and Git list-only matching against tracked commit objects. It never exports matched lines, values, filenames or filesystem roots. Common secret paths (.env*, key files, secrets/ and credentials/) and binary files are excluded. No repository is modified. Inventory JSON is structured by the adjacent schema; commit IDs identify the exact snapshots, not necessarily remote main or deployed code.
+The scanner uses fixed marker strings and Git list-only matching against tracked commit objects in a fresh temporary bare repository with read-only object-store alternates. Source checkout attributes, index, local Git configuration and global/system overrides do not participate in matching. It never exports matched lines, values, filenames or filesystem roots. Common secret paths (.env*, key files, secrets/ and credentials/) and binary files are excluded. No repository is modified. Inventory JSON is structured by the adjacent schema; commit IDs identify the exact snapshots, not necessarily remote main or deployed code.
 
 ## Findings (file counts, not tokens)
 

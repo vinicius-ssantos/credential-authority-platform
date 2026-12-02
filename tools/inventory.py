@@ -1,7 +1,9 @@
 """Read-only, commit-bound reference counts; never emit source text or paths."""
 import argparse
 import json
+import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 CATEGORIES = {
@@ -31,9 +33,42 @@ EXCLUDES = (
 )
 
 def git(root, *args):
-    return subprocess.run(["git", "-C", str(root), *args],
+    # Prevent inherited Git overrides, global/system config and replacement
+    # refs from changing snapshot resolution or matching semantics.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_ATTR_NOSYSTEM="1", GIT_NO_REPLACE_OBJECTS="1")
+    return subprocess.run(["git", "-C", str(root), *args], env=env,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           check=False, timeout=60)
+
+def snapshot_counts(root, sha):
+    objects = git(root, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+    if objects.returncode:
+        raise ValueError("object store unavailable")
+    object_path = Path(os.fsdecode(objects.stdout).rstrip("\r\n")).resolve()
+    if not object_path.is_dir() or "\n" in str(object_path):
+        raise ValueError("invalid object store")
+    # A fresh bare repository can read immutable objects without consulting
+    # the source checkout, its index, info/attributes or local configuration.
+    with tempfile.TemporaryDirectory(prefix="cap-inventory-") as tmp:
+        isolated = Path(tmp)
+        fmt = "sha1" if len(sha) == 40 else "sha256"
+        init = git(isolated, "init", "--bare", "--template=", "--object-format=" + fmt)
+        if init.returncode:
+            raise ValueError("isolated repository initialization failed")
+        (isolated / "objects" / "info" / "alternates").write_text(
+            object_path.as_posix() + "\n", encoding="utf-8", newline="\n")
+        counts = {}
+        for category, names in CATEGORIES.items():
+            args = [x for name in names for x in ("-e", name)]
+            result = git(isolated, "-c", "core.attributesFile=" + str(isolated / "no-attributes"),
+                         "grep", "--no-textconv", "-I", "-l", "-z",
+                         "-F", *args, sha, "--", ".", *EXCLUDES)
+            if result.returncode not in (0, 1):
+                raise ValueError("snapshot grep failed")
+            counts[category] = sum(bool(x) for x in result.stdout.split(b"\0"))
+        return counts
 
 def scan(root, name):
     record = {"project": name, "status": "unavailable", "commit": None, "references": {}}
@@ -50,16 +85,7 @@ def scan(root, name):
         if len(sha) not in (40, 64) or any(x not in "0123456789abcdef" for x in sha):
             return record
         record["commit"] = sha
-        for category, names in CATEGORIES.items():
-            args = [x for name in names for x in ("-e", name)]
-            result = git(root, "grep", "--no-textconv", "-I", "-l", "-z",
-                         "-F", *args, sha, "--", ".", *EXCLUDES)
-            if result.returncode not in (0, 1):
-                record["status"] = "scan-error"
-                record["references"] = {}
-                return record
-            # Count only; filenames and matching lines are never emitted.
-            record["references"][category] = sum(bool(x) for x in result.stdout.split(b"\0"))
+        record["references"] = snapshot_counts(root, sha)
         record["status"] = "scanned"
     except (OSError, ValueError, subprocess.SubprocessError):
         record["status"] = "scan-error"
