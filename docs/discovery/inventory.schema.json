@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CAP reference inventory v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "method",
+    "projects",
+    "unknowns"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "method": {
+      "const": "fixed-marker-tracked-commit-file-counts"
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "status",
+          "commit",
+          "references"
+        ],
+        "properties": {
+          "project": {
+            "enum": [
+              "central-mcp-gateway",
+              "github-unified-mcp",
+              "mcp-code-runtime",
+              "mcp-dev-workspace",
+              "ci-self-hosted-runner",
+              "certforge",
+              "VagaDeck",
+              "jobHunterAgent",
+              "deploy-orchestrator-mcp",
+              "personal-platform-infra",
+              "git-authority-platform"
+            ]
+          },
+          "status": {
+            "enum": [
+              "scanned",
+              "unavailable",
+              "scan-error"
+            ]
+          },
+          "commit": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+              }
+            ]
+          },
+          "references": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "github": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "oauth_oidc": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "service_auth": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "database": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cloud": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "ai": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "telegram": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "signing_tls": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "scanned"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "references": {
+                  "required": [
+                    "github",
+                    "oauth_oidc",
+                    "service_auth",
+                    "database",
+                    "cloud",
+                    "ai",
+                    "telegram",
+                    "signing_tls"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "references": {
+                  "maxProperties": 0
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
