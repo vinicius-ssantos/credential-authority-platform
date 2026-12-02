@@ -6,7 +6,7 @@
 
 ## 2. Discovery
 - [x] 2.1 Inventory credential references without secret values (M0-01).
-- [ ] 2.2 Benchmark alternatives with synthetic data (M0-02).
+- [x] 2.2 Benchmark alternatives with synthetic data (M0-02).
 - [ ] 2.3 Define scoped GitHub sandbox (M0-03).
 
 ## 3. Architecture acceptance
