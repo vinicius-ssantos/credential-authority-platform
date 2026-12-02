@@ -1,6 +1,6 @@
 # M0-02 - Credential backend evaluation
 
-Status: experimental evaluation; MVP selection proposed for independent review, pending acceptance. Issue #3. Date: 2026-11-27.
+Status: M0-02 discovery selection accepted; production qualification remains pending. Issue #3. Date: 2026-11-27.
 
 ## Candidate comparison
 
@@ -44,7 +44,7 @@ This is a functional capability smoke test, not a throughput, latency, productio
 
 Prefer provider-native identity whenever sufficient: GitHub Actions GITHUB_TOKEN for job-local operations; OIDC for supported external services; GitHub Apps for external GitHub automation. CAP should govern task and delegation policy and use OpenBao for protected custody/signing where native identity alone cannot satisfy requirements. Avoid building custom vault/crypto. OpenBao is the leading vault candidate because its basic isolation and signing behavior was demonstrated and its licensing is suitable for evaluation; do not declare it production-approved. Infisical remains an alternative, but its edition boundaries and additional operational dependencies must be validated before selection. No license purchase or production installation is authorized by this report.
 
-## Proposed MVP candidate-selection decision (2026-12-02)
+## Accepted MVP candidate-selection decision (2026-12-02)
 
 Decision CAP-M0-02-D1: select provider-native identity when sufficient and carry OpenBao forward as the sole vault/signing candidate for M2/M4 qualification. Exclude Infisical v0.166.7 from the first MVP evaluation track; retain it in the alternatives register. This is an explicit scope and engineering-cost decision, not a claim that Infisical is inferior, insecure, unlicensed, or incapable.
 
@@ -52,15 +52,15 @@ Rationale: OpenBao has reproducible synthetic evidence for scoped reads, denial,
 
 Reopen evaluation if OpenBao cannot satisfy protected key import and signing, workload authentication, independent recovery, isolation, or acceptable operational cost during M2/M4/M15; also revisit if provider-native capabilities remove the vault requirement. At that point qualify any alternative using pinned artifacts, synthetic fixtures, license/edition review and equivalent negative and recovery tests. Do not make Infisical a production fallback without qualification.
 
-Re-executed the integrated OpenBao harness at aab4e828af9e3b73d1491d78c0be3b36416d25c0: all 13 reported checks including cleanup passed; combined unit tests 8/8 and strict OpenSpec 3/3 passed. See m0-acceptance.md. The selection decision requires independent review before issue #3 acceptance; production remains unapproved.
+Re-executed the integrated OpenBao harness at aab4e828af9e3b73d1491d78c0be3b36416d25c0: all 13 reported checks including cleanup passed; combined unit tests 8/8 and strict OpenSpec 3/3 passed. See m0-acceptance.md. The selection decision received independent Codex code review without findings at PR #34 head 144e69c536f116ec2ef31f5231139921eed5729f, integrated by 7efd46461e95c1f89741c4769642cea5cd8a60bd with post-merge CI PASS. This is acceptance of the M0-02 scope decision only, not production or security qualification.
 
 ## Remaining experiments and risk gates
 
-- Review the explicit MVP exclusion decision CAP-M0-02-D1; Infisical runtime and entitlements remain NOT TESTED. Reopen the comparison if a defined trigger is reached.
+- CAP-M0-02-D1 accepted for MVP discovery scope. Infisical runtime and entitlements remain NOT TESTED. Reopen the comparison if a defined trigger is reached.
 - Native GitHub App sandbox: scoped issuance, explicit resource/permission subset, provider revocation, token opacity. M0-03/M4.
 - OpenBao production-like non-dev deployment, TLS, bootstrap, signer import, JWT interoperability, backup/restore, root recovery, security provenance and audit. M2/M4/M15.
 - Dynamic database lease and actual expiry, concurrency, revocation and failure recovery. M5/M11.
-- Independent review; do not close issue #3 or archive change until acceptance.
+- Complete independent security and production qualification in the assigned later milestones; M0-02 acceptance does not satisfy them.
 
 ## Sources
 
