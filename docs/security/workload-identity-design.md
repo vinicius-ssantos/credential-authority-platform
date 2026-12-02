@@ -31,3 +31,7 @@ Unknown issuer/key, stale registry, unresolved revocation, lost replay state or 
 | ID-10 | No raw identity credential or sensitive claims in logs/metadata/agent outputs |
 
 References: RFC 8725 https://www.rfc-editor.org/rfc/rfc8725.html ; RFC 8705 https://www.rfc-editor.org/rfc/rfc8705.html ; RFC 9700 https://www.rfc-editor.org/rfc/rfc9700.html . These guide validation and sender constraint, not a claim of protocol conformance. Review exact issuer-specific profiles before implementation.
+
+## Integrated design evidence
+
+PR #39 exact head 53eea37d7777f87708588f1cf710432c4506fd88 received [Codex code review without findings](https://github.com/vinicius-ssantos/credential-authority-platform/pull/39#issuecomment-7345737696) and [CI PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46883509920). Merge 8f2de7a1beaab3fb365597cf456782cfe75ec665 passed [post-merge CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46885596744). Existing tests 23/23, strict OpenSpec 8/8. Design review only; all new operational test cases remain NOT RUN, and issue #6 remains a prerequisite.
