@@ -1,6 +1,6 @@
 # CAP threat model
 
-Status: M1-01 design draft; #2 acceptance pending. Date: 2026-12-02. All future-control tests below are NOT RUN unless a separate milestone records exact evidence. M0 discovery and synthetic OpenBao smoke tests do not qualify production security.
+Status: M1-01 design draft; #2 accepted and closed. Date: 2026-12-02. All future-control tests below are NOT RUN unless a separate milestone records exact evidence. M0 discovery and synthetic OpenBao smoke tests do not qualify production security.
 
 ## Assets and adversaries
 
@@ -20,7 +20,7 @@ Assume malicious or prompt-injected agents, compromised client credentials, untr
 | F06 | Issuer/executor -> provider | Exact provider endpoint/installation/resource, explicit least privilege; provider credential stays within protected zone |
 | F07 | CAP -> typed executor -> caller | Revalidate authorization at execution, bounded operation and sanitized result; no raw credential passthrough to agents |
 | F08 | CAP/issuer/executor -> independent evidence | Redacted correlation IDs, policy version, resource, outcome, exact SHA/ref where relevant; integrity and independent retention |
-| F09 | Independent recovery -> provider/custody | Separately enrolled recovery identity, revoke/disable and reconcile; no dependency on CAP, Gateway or a CAP-issued token |
+| F09 | Independent recovery -> provider/custody | Separately enrolled recovery identity, invalidate compromised issuing authority at provider, revoke/disable affected grants and reconcile; no dependency on CAP, Gateway or a CAP-issued token |
 | F10 | Trusted workload -> provider (exception) | Only an independently approved narrowly scoped short-lived direct delivery when proxy/federation cannot satisfy use; never an LLM or untrusted runtime |
 
 ## Control invariants
@@ -40,7 +40,7 @@ Assume malicious or prompt-injected agents, compromised client credentials, untr
 | T02 | Confused deputy / cross-client resource (F01-F04) | Exact project, delegation, task and resource | Same operation with another client/project/environment denied | #10 M3-01, #18 M7-01 |
 | T03 | Omitted or excess provider scope (F04-F06) | Explicit nonempty scope, subset, validated response | Omitted/unknown/excess permissions denied; no escalation on 403 | #11 M3-02, #12 M4-01 |
 | T04 | Self-grant or policy rollback (F03-F04) | Separate policy authority and version integrity | Agent attempts policy/grant mutation or stale version denied | #10 M3-01, #6 M1-02 |
-| T05 | Root key extraction or signer misuse (F05) | Protected signer, restricted use and isolated issuer | Unauthorized export/use denied; key never in agent/logs; root recovery drill | #8 M2-02, #12 M4-01 |
+| T05 | Root key extraction or signer misuse (F05) | Protected signer, restricted use and isolated issuer | Unauthorized export/use denied; key never in agent/logs; independent provider-side invalidation of compromised issuer verified; replacement key works while old key cannot issue | #8 M2-02, #9 M2-03, #12 M4-01 |
 | T06 | Stolen bearer or token leakage (F06-F07) | Proxy/federation first, short lifetime, redaction | Synthetic canary not disclosed; revoked/expired grant denied; provider outcomes verified | #14 M5-01, #15 M5-02, #16 M6-01 |
 | T07 | SSRF, redirected credential or payload smuggling (F06-F07) | Fixed typed destinations and schemas | Unapproved host/redirect/header/payload denied without credential forwarding | #16 M6-01 |
 | T08 | Compromised runner/untrusted code (F01,F05,F10) | Separate trust zones, ephemeral job identity and egress policy | Cross-workspace and untrusted workflow/ref attempts denied; no root access | #20 M9-01, #21 M9-02 |
@@ -48,8 +48,8 @@ Assume malicious or prompt-injected agents, compromised client credentials, untr
 | T10 | Rotation races/duplicate side effects (F04,F06) | Durable lease state, idempotency and reconciliation | Concurrent requests/crash after external effect reconciled without double grant | #14 M5-01, #15 M5-02 |
 | T11 | Revocation timeout or unsupported provider (F06,F09) | Local deny, honest external state and independent containment | Timeout/unsupported response recorded unconfirmed; local use denied; no false revoke | #13 M4-02, #15 M5-02 |
 | T12 | Audit outage/tampering (F08) | Redacted evidence, independent anchor, critical write fail-closed | Modified/missing evidence rejected; audit outage blocks critical writes | #17 M6-02 |
-| T13 | Backup rollback resurrects access (F03,F09) | Restore quarantine, policy/provider reconciliation | Restored previously revoked grant stays denied | #9 M2-03, #29 M15-01 |
-| T14 | Compromised issuer/insider (F04-F06,F09) | Segmented privileges, independent recovery, bounded installation scope | Stop affected grants, revoke/disable at provider, verify recovery and scope | #8 M2-02, #9 M2-03, #15 M5-02 |
+| T13 | Backup rollback resurrects access (F03,F09) | Restore quarantine, policy/provider reconciliation | Restored previously revoked grant stays denied; compromised key cannot be restored into active custody | #9 M2-03, #29 M15-01 |
+| T14 | Compromised issuer/insider (F04-F06,F09) | Segmented privileges, independent recovery, bounded installation scope | Stop affected grants; invalidate compromised issuing credential or authority at provider; reconcile outstanding grants; verify old issuer cannot issue and replacement works | #8 M2-02, #9 M2-03, #15 M5-02 |
 | T15 | Provider outage, budget exhaustion or retry storm (F06) | Bounded retries, budgets, no insecure fallback | Rate limit/timeout triggers bounded failure and no escalation | #13 M4-02, #17 M6-02 |
 | T16 | Permission drift or undocumented provider behavior (F03,F06) | Versioned catalog and observed scope reconciliation | Unknown capability/extra grant denied or flagged; no automatic expansion | #11 M3-02, #23 M10-02 |
 | T17 | Dependency or release compromise (F03,F05,F08) | Pinned dependencies, isolated CI, independent admission | Unqualified artifact/review/attestation rejected before privileged rollout | #6 M1-02, #29 M15-01 |
@@ -70,10 +70,11 @@ Assume malicious or prompt-injected agents, compromised client credentials, untr
 ## Independent incident/recovery design
 
 1. Independently authenticated recovery authority isolates affected identities/issuer and stops new affected grants; preserve redacted evidence and identify scope without exposing credentials.
-2. Revoke or disable affected provider grants using supported independent authority. Distinguish confirmed, pending, unsupported and unknown; verify with appropriate provider evidence. Local denial does not prove external revocation.
-3. Restore custody/policy/metadata in quarantine from verified artifacts. Reconcile policy and grant versions, revocations and provider state against independent evidence before admitting operations. Never resurrect a revoked grant.
-4. Re-enroll with fresh scoped identities where authorized, validate negative tests and exact release evidence, and resume progressively only after qualified controls. Record measured recovery objectives and outstanding risk.
-5. If independent recovery itself is unavailable or uncertain, remain NO_GO; do not bypass identity, signature or release controls.
+2. Independently invalidate the compromised issuing credential or disable its provider-side issuing authority before restoring service. Revoking issued grants alone is insufficient; a copied signing key could still mint grants. If provider-side containment cannot be confirmed, remain NO_GO for the affected scope. Distinguish confirmed, pending, unsupported and unknown.
+3. Reconcile and revoke or disable affected outstanding grants separately, including grants possibly issued outside CAP. Verify with provider evidence; local denial or key invalidation alone does not prove external grant revocation.
+4. Restore policy and metadata in quarantine from verified artifacts. Restore only uncompromised custody material; compromised or suspect issuing keys must be replaced, never restored into active custody. Reconcile policy and grant versions, key status, revocations and provider state against independent evidence. Never resurrect a revoked grant or invalidated issuer.
+5. Re-enroll fresh scoped identities where authorized. In a qualified isolated provider sandbox, require a negative test proving the old issuing key cannot issue new grants and a positive control demonstrating the replacement works, with provider-side evidence and no key disclosure. Distinguish authentication denial from timeout or provider outage. Verify external grants separately. Resume progressively only after qualified controls and exact release evidence; record measured recovery objectives and outstanding risk.
+6. If independent recovery, issuing-authority containment or external grant reconciliation is unavailable or uncertain, remain NO_GO for the affected scope; do not bypass identity, signature or release controls.
 
 ## Design acceptance boundary
 
