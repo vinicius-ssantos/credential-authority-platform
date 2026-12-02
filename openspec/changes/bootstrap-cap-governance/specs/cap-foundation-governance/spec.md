@@ -32,6 +32,10 @@ Every semantic change SHALL include OpenSpec requirements, tasks, acceptance tes
 - **WHEN** required evidence or review is missing
 - **THEN** keep the change open and do not archive as complete
 
+#### Scenario: Branch admission is not enforced
+- **WHEN** the repository cannot enforce branch rules
+- **THEN** record the limitation, retain exact-head review and validation evidence, and SHALL NOT claim independently enforced admission
+
 ### Requirement: Independent recovery
 The architecture SHALL specify a recovery path not dependent solely on CAP-issued credentials.
 

@@ -1,0 +1,8 @@
+{
+  "name": "cap-validation",
+  "version": "0.0.0",
+  "private": true,
+  "devDependencies": {
+    "@fission-ai/openspec": "2.1.0"
+  }
+}
