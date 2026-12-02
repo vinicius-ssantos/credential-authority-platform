@@ -1,6 +1,6 @@
 # M0-01 — Credential reference inventory
 
-Status: initial static inventory, pending review. Issue #2. Snapshot date: 2026-11-27. All 11 explicitly selected local repositories were scanned successfully at their recorded HEAD commits. This is not a credential or privilege audit.
+Status: static inventory accepted for M0-01; not a credential or privilege audit. Issue #2. Snapshot date: 2026-11-27. All 11 explicitly selected local repositories were scanned successfully at their recorded HEAD commits. This is not a credential or privilege audit.
 
 ## Method and reproducibility
 
@@ -46,4 +46,4 @@ Not inspected: live secret values, local untracked files, process environment, D
 
 ## Acceptance evidence
 
-Synthetic Git fixture verifies category counts, excluded secret paths, untracked exclusion and absence of fixture values and filenames from the serialized report. Missing/non-repository targets explicitly remain unavailable. Strict OpenSpec validation and exact commit evidence are recorded on the PR. Independent review remains pending.
+Synthetic Git fixture verifies category counts, excluded secret paths, untracked exclusion and absence of fixture values and filenames from the serialized report. Missing/non-repository targets explicitly remain unavailable. Strict OpenSpec validation and exact commit evidence are recorded on the PR. Independent Codex review completed without findings at PR #31 head a53a7209461441157ca33712a14700b5ff1e2959; the reviewed change was integrated by 9f52da5185b9ec326ceaa5fcf52d4578682f8c6d. Both PR CI and post-merge CI passed. The original 11 recorded commits were rechecked with identical counts after attribute isolation. See m0-acceptance.md for traceability.

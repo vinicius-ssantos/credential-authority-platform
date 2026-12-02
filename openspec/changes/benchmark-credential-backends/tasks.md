@@ -6,5 +6,5 @@
 
 ## 2. Verification
 - [x] 2.1 Validate OpenSpec, evidence and Git diff.
-- [ ] 2.2 Publish PR and commit-bound evidence.
+- [x] 2.2 Publish PR and commit-bound evidence.
 - [ ] 2.3 Independent review and acceptance; archive only after acceptance.
