@@ -7,9 +7,9 @@
 ## 2. Discovery
 - [x] 2.1 Inventory credential references without secret values (M0-01).
 - [x] 2.2 Benchmark alternatives with synthetic data (M0-02).
-- [ ] 2.3 Define scoped GitHub sandbox (M0-03).
+- [x] 2.3 Define scoped GitHub sandbox (M0-03).
 
 ## 3. Architecture acceptance
-- [ ] 3.1 Refine threat model and trust boundaries (M1-01).
+- [x] 3.1 Refine threat model and trust boundaries (M1-01).
 - [ ] 3.2 Review ADRs, CI protections and acceptance evidence (M1-02).
 - [ ] 3.3 Archive only after every task and acceptance is verified.

@@ -5,6 +5,6 @@
 - [x] 1.4 Verify #2 acceptance (closed after PR #34 and post-merge CI 46809060417).
 
 ## 2. Verification
-- [ ] 2.1 Publish exact commit and strict validation evidence.
-- [ ] 2.2 Complete independent review and resolve findings; P1 compromised issuer recovery corrected in design, pending re-review.
-- [ ] 2.3 Accept design only and archive; implementation tests remain in their assigned milestones.
+- [x] 2.1 Publish exact commit and strict validation evidence.
+- [x] 2.2 Complete independent review and resolve findings; P1 corrected and re-reviewed without findings.
+- [x] 2.3 Accept design only and archive; implementation tests remain in their assigned milestones.
