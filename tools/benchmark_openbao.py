@@ -22,7 +22,6 @@ def main():
     root = "cap-synthetic-" + secrets.token_hex(24)
     fixture = secrets.token_hex(16)
     checks = {}
-    created = False
     report = {"schemaVersion": 1, "image": args.image, "mode": "isolated-dev-synthetic", "checks": checks}
     def cli(token, *command, stdin=None):
         return run("docker", "exec", "-i", "-e", "BAO_ADDR=http://127.0.0.1:8200",
@@ -46,8 +45,7 @@ def main():
                       "--log-driver", "none", "--entrypoint", "bao", args.image,
                       "server", "-dev", "-dev-no-store-token", "-dev-listen-address=127.0.0.1:8200",
                       "-dev-root-token-id=" + root)
-        created = started.returncode == 0
-        record("isolated_start", created)
+        record("isolated_start", started.returncode == 0)
         for _ in range(40):
             if cli(root, "status", "-format=json").returncode == 0:
                 break
@@ -83,10 +81,22 @@ def main():
     except Exception as exc:
         report["errorType"] = type(exc).__name__
     finally:
-        if created:
-            stopped = run("docker", "rm", "-f", name)
-            check = run("docker", "container", "inspect", name)
-            checks["cleanup"] = "PASS" if stopped.returncode == 0 and check.returncode != 0 else "FAIL"
+        # Startup may time out after the daemon creates the container.
+        # Always attempt cleanup by our unique name, even on startup failure.
+        try:
+            run("docker", "rm", "-f", name)
+        except Exception as exc:
+            report["cleanupErrorType"] = type(exc).__name__
+        try:
+            # A successful listing with no exact match proves observed absence;
+            # a daemon/transport error must not be mistaken for absence.
+            check = run("docker", "container", "ls", "-a",
+                        "--filter", "name=^/" + name + "$",
+                        "--format", "{{.Names}}")
+            checks["cleanup"] = "PASS" if check.returncode == 0 and not check.stdout.strip() else "FAIL"
+        except Exception as exc:
+            report["cleanupErrorType"] = type(exc).__name__
+            checks["cleanup"] = "FAIL"
     report["status"] = "PASS" if "errorType" not in report and all(v == "PASS" for v in checks.values()) else "FAIL"
     print(json.dumps(report, indent=2))
     return 0 if report["status"] == "PASS" else 1

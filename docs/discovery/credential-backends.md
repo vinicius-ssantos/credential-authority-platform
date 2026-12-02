@@ -36,6 +36,8 @@ Reproduce from the CAP root after pulling and verifying the official artifact:
 
 The harness creates a uniquely named disposable dev container, no network, no published port, no host mounts, dropped capabilities, 512 MiB memory/1 CPU limits, logging disabled, synthetic randomly generated tokens and values only. The report records only image identity, checks and status. The container was removed at completion. See openbao-benchmark.json for machine-readable evidence. All 13 checks passed, including scoped read, cross-path and write denials, explicit revocation, generated non-exportable RSA signing and verification, signer isolation and cleanup.
 
+The cleanup harness also attempts removal after startup failure or timeout and checks absence using a successful exact-name listing. Unit tests inject startup, removal and listing failures. Absence is an observation, not a guarantee against delayed daemon-side creation; daemon failure requires operator reconciliation.
+
 This is a functional capability smoke test, not a throughput, latency, production security or recovery benchmark. Token TTL was bounded, not waited out. Key export denial applies to the scoped signer; dev root remains privileged. Generated RSA signing is not proof that imported GitHub keys or RS256 JWT construction work. No live provider operation was performed.
 
 ## Proposed adoption decision
