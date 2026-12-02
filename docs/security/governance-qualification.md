@@ -63,3 +63,7 @@ Evidence for each executed test must include pinned implementation/policy/workfl
 ## Synthetic contract experiments
 
 See [admission-synthetic-experiments.md](admission-synthetic-experiments.md) for offline fixed-fixture tests and a disposable local Git compare-and-swap experiment. These are non-privileged design validation only; all 12 operational qualification cases remain NOT RUN. The local Git identity can bypass the compare-and-swap path, which explicitly demonstrates why independent enforcement is required.
+
+## Integrated assessment evidence (2026-12-02)
+
+PR #38 exact head c7e378d15b532d88d4b672de3395babb25de217d received [Codex code review without findings](https://github.com/vinicius-ssantos/credential-authority-platform/pull/38#issuecomment-7345112070), [CI PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46879164428), 23/23 local tests and 6/6 strict OpenSpec. Merge c3aac8a7b5c78b7140113ca46d6c9048b7d7001d passed [post-merge CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46882928142). Assessment review is complete for this head, not operational qualification. All GOV-01 through GOV-12 remain NOT RUN. No dedicated security review, privileged implementation or production approval. M2 design drafts may be prepared, but execution and acceptance of the M2 foundation remain blocked on #6.
