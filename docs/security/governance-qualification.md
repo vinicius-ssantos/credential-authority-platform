@@ -59,3 +59,7 @@ Trusted context comes from the authority, not the candidate: immutable repositor
 | GOV-12 | Release from unqualified ref or mismatched artifact | Denied independently of CI success |
 
 Evidence for each executed test must include pinned implementation/policy/workflow identities, exact candidate and actual authoritative outcome, independently verifiable review and redacted logs, not secret values. Verify real isolation (including shared host privilege risk), not module names. No tests above are currently qualified. M1-02 remains open until the authority is operational in an explicitly scoped non-production path, all applicable tests pass, residual risks and ADRs are independently reviewed, and the exact acceptance record is integrated and verified. If unavailable, continue only scoped design and synthetic non-privileged work; never weaken enforcement. Production remains gated by M15.
+
+## Synthetic contract experiments
+
+See [admission-synthetic-experiments.md](admission-synthetic-experiments.md) for offline fixed-fixture tests and a disposable local Git compare-and-swap experiment. These are non-privileged design validation only; all 12 operational qualification cases remain NOT RUN. The local Git identity can bypass the compare-and-swap path, which explicitly demonstrates why independent enforcement is required.

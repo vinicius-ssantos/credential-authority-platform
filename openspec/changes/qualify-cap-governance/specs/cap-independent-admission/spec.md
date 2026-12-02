@@ -32,3 +32,7 @@ The admission authority SHALL remain independently recoverable, deny during unce
 #### Scenario: Qualification is incomplete
 - **WHEN** enforcement tests, isolation, recovery, exact evidence or independent review remain missing
 - **THEN** keep issue #6 and its OpenSpec change open and mark privileged implementation and production NO_GO
+
+#### Scenario: Synthetic contract experiment passes
+- **WHEN** a fixed-fixture model or disposable local Git experiment passes without a separately controlled operational authority
+- **THEN** record its limited evidence separately, retain all unexecuted operational tests as NOT RUN and SHALL NOT grant authority or change NO_GO readiness

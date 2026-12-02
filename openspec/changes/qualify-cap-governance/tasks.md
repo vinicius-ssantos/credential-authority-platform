@@ -4,6 +4,7 @@
 - [x] 1.3 Draft independent admission contract and qualification scenarios.
 - [x] 1.4 Verify M0 and #5 acceptance (PR #37 post-merge CI 46875899026 PASS).
 - [ ] 1.5 Independently review this assessment.
+- [x] 1.6 Add offline synthetic contract and disposable Git CAS experiments; operational qualification remains NOT RUN.
 
 ## 2. Admission qualification
 - [ ] 2.1 Select an independently controlled authority and verify operational readiness.

@@ -15,3 +15,6 @@ With #37 integrated and dependencies closed, review ADRs and the governance cont
 
 ## Open Questions
 GAP readiness and enrollment, independent operator identities/hosting, evidence-anchor recovery, exact enforcement policy and supported transport; AES stable conformance profile remains pending.
+
+## Non-privileged design experiments
+Use fixed synthetic fixture comparisons and a disposable local Git compare-and-swap test to validate contract expectations. Model flags are not verified external facts; a local Git writer can bypass the intended path. Keep these experiments in tests only with no admission API, and never promote their outcomes to operational qualification.
