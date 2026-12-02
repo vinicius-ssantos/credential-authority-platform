@@ -1,6 +1,6 @@
 # M1-02 - Independent admission qualification
 
-Status: DRAFT / NO_GO for privileged implementation and protected release. Issue #6. Date: 2026-12-02. Scope: assessment and test plan; no deployment, enrollment, credentials, repository policy changes or production authority. M0-02 accepted; M0-03 and M1-01 archival acceptance remains pending PR #37.
+Status: DRAFT / NO_GO for privileged implementation and protected release. Issue #6. Date: 2026-12-02. Scope: assessment and test plan; no deployment, enrollment, credentials, repository policy changes or production authority. M0 is closed (3/3 issues); #5 is closed. PR #37 merged at 07e1966f1d30c8e6b34f4405df0927e490b35a02 with post-merge CI 46875899026 PASS.
 
 ## Verified baseline and pinned references
 

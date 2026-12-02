@@ -11,7 +11,7 @@ Prefer a qualified independently operated GAP authority for CAP's protected inte
 Separate logical services on a shared privileged host may not provide independent control. GitHub writers can bypass advisory CI; no external authority can be claimed until negative tests and actual enforcement prove it. Authority outage must deny protected admission, not trigger direct-push fallback. An independent authority alone is not production security qualification.
 
 ## Migration Plan
-First close #37 and dependencies. Review ADRs and the governance contract. Qualify a separately controlled non-production admission path, test unauthorized/stale/tampered candidates and recovery, then record exact evidence and review before accepting M1-02. No changes to existing repositories or credential issuers as part of this assessment. Later M8 qualifies the CAP-to-GAP runtime integration; it does not retroactively satisfy M1.
+With #37 integrated and dependencies closed, review ADRs and the governance contract. Qualify a separately controlled non-production admission path, test unauthorized/stale/tampered candidates and recovery, then record exact evidence and review before accepting M1-02. No changes to existing repositories or credential issuers as part of this assessment. Later M8 qualifies the CAP-to-GAP runtime integration; it does not retroactively satisfy M1.
 
 ## Open Questions
 GAP readiness and enrollment, independent operator identities/hosting, evidence-anchor recovery, exact enforcement policy and supported transport; AES stable conformance profile remains pending.

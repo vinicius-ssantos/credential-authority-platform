@@ -2,7 +2,8 @@
 - [x] 1.1 Capture observed CAP branch protection and pinned GAP/AES references.
 - [x] 1.2 Map ADRs, existing evidence and unresolved decisions.
 - [x] 1.3 Draft independent admission contract and qualification scenarios.
-- [ ] 1.4 Verify M0 and #5 acceptance; independently review this assessment.
+- [x] 1.4 Verify M0 and #5 acceptance (PR #37 post-merge CI 46875899026 PASS).
+- [ ] 1.5 Independently review this assessment.
 
 ## 2. Admission qualification
 - [ ] 2.1 Select an independently controlled authority and verify operational readiness.

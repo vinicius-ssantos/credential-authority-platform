@@ -13,4 +13,4 @@ Issue #6 (M1-02) requires ADR review, OpenSpec traceability and independently en
 None.
 
 ## Impact
-Assessment and qualification plan only. No authority deployment, registration, policy/permission changes, key creation, production operations or consumer modifications. M0-02 (#3) is closed; #5 and M0 archival acceptance are dependencies pending final integration of #37.
+Assessment and qualification plan only. No authority deployment, registration, policy/permission changes, key creation, production operations or consumer modifications. M0 and #5 are closed following integration and post-merge validation of #37.
