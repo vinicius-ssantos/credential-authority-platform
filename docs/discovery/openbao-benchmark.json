@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "image": "ghcr.io/openbao/openbao@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f",
+  "mode": "isolated-dev-synthetic",
+  "checks": {
+    "isolated_start": "PASS",
+    "readiness": "PASS",
+    "bounded_token": "PASS",
+    "allowed_read": "PASS",
+    "cross_path_denied": "PASS",
+    "write_denied": "PASS",
+    "revoked_token_denied": "PASS",
+    "nonexportable_key": "PASS",
+    "sign_and_verify": "PASS",
+    "signer_export_denied": "PASS",
+    "signer_secret_read_denied": "PASS",
+    "revoked_signer_denied": "PASS",
+    "cleanup": "PASS"
+  },
+  "status": "PASS"
+}
