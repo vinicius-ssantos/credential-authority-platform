@@ -1,6 +1,6 @@
 # M0-03 - GitHub App sandbox plan
 
-Status: draft, dependencies #2 and #3 not yet accepted. Issue #4. All provider tests NOT RUN; no keys or provider resources created. This plan is not an authorization grant.
+Status: design ready for acceptance review; dependencies #2 and #3 accepted and closed. Issue #4. All provider tests NOT RUN; no keys or provider resources created. This plan is not an authorization grant.
 
 ## Isolation and permission matrix
 
@@ -53,4 +53,4 @@ For provider denials distinguish authentication/authorization denial from timeou
 - https://docs.github.com/en/rest/apps/installations?apiVersion=2026-03-10
 - https://docs.github.com/en/rest/apps/apps?apiVersion=2026-03-10
 
-Provider semantics are documentation evidence only. Recheck API support, account constraints, signer import, enrollment and cleanup at M4.
+Dependencies #2 and #3 closed after post-merge CI runs 46809060417 and 46874378430, respectively. Prior sandbox design review at c8439e018d18a3d4d720ead07617341dbd6be327 found no issues; CI 46806711163 passed. Current design remains subject to exact-head review and integration. Provider semantics are documentation evidence only. Recheck API support, account constraints, signer import, enrollment and cleanup at M4.

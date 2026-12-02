@@ -11,7 +11,7 @@ Use one private App with a selected-repository installation limited to the posit
 A GitHub App root key can authenticate the App and is a separate privileged trust boundary. Provider token expiry does not enforce CAP's shorter task TTL. Provider errors and network failures cannot be treated as proof of revocation. A private repository plan does not enforce branch admission; no writes are in scope.
 
 ## Migration Plan
-Review this plan after M0-01/M0-02. Only after independently qualified M1/M2 controls and scoped enrollment may M4 run real sandbox issuance. Tear down via the independent enrollment authority; preserve only redacted evidence.
+Review this plan with M0-01/M0-02 now accepted. Only after independently qualified M1/M2 controls and scoped enrollment may M4 run real sandbox issuance. Tear down via the independent enrollment authority; preserve only redacted evidence.
 
 ## Open Questions
 Exact provider account, repository IDs, App registration and supported protected key import mechanism remain unassigned; validate in M4. No live sandbox access is claimed.
