@@ -3,7 +3,7 @@
 - [x] 1.2 Map ADRs, existing evidence and unresolved decisions.
 - [x] 1.3 Draft independent admission contract and qualification scenarios.
 - [x] 1.4 Verify M0 and #5 acceptance (PR #37 post-merge CI 46875899026 PASS).
-- [ ] 1.5 Independently review this assessment.
+- [x] 1.5 Independently review this assessment (PR #38, exact head c7e378d15b532d88d4b672de3395babb25de217d, no findings; post-merge CI 46882928142 PASS).
 - [x] 1.6 Add offline synthetic contract and disposable Git CAS experiments; operational qualification remains NOT RUN.
 
 ## 2. Admission qualification

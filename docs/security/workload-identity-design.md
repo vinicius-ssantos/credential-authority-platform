@@ -1,0 +1,33 @@
+# M2-01 - Workload identity and registry (design draft)
+
+Issue #7. BLOCKED on M1-02 (#6) for implementation and acceptance. No identities, credentials, registry entries, services or deployments created.
+
+## Trust model and registry
+Independent enrollment authority approves immutable CAP principal/project/environment IDs, identity profile, exact issuer/subject or certificate SAN binding, expected audience, role, status, version and revocation state. Display names and mutable repository names are not trust keys. Store only public trust material references, fingerprints and non-secret metadata; disable by default. Reject ambiguous bindings. Enrollment, update and disable require independently authorized operation and audit. A developer or workload may request enrollment but cannot activate its own trust binding.
+
+| Boundary | Required decision |
+|---|---|
+| mTLS endpoint | Validate trusted chain, certificate validity, configured identity mapping and revocation policy at trusted terminator; never trust arbitrary forwarded certificate headers |
+| JWT workload assertion | Validate signature using approved issuer key set, fixed allowed algorithms, expected token kind/audience, issuer/subject, exp and nbf when applicable, bounded issuance age; no arbitrary key URL or algorithm chosen by input |
+| Sender constraint | If required by profile, verify actual certificate binding; TLS alone does not bind a bearer token to its sender |
+| Replay | Separate reusable access tokens from single-use assertions; require a stable assertion ID and atomically consume it in a shared durable store scoped to issuer/profile, retain through accepted validity plus configured skew |
+| Authorization | Verified principal is not a grant; verify task, delegation, project/environment, policy and resource independently at operation time |
+| Administration | Separate admin identity profile, audience and policy; no workload-to-admin conversion or implicit Gateway identity elevation |
+
+Unknown issuer/key, stale registry, unresolved revocation, lost replay state or unreliable clock denies affected use. During key rotation, accept only keys within independently controlled validity policy; do not extend token validity to recover availability. Do not fetch arbitrary issuer/JWKS URLs supplied by the assertion. Candidate library, clock tolerance and revocation semantics must be pinned and tested after #6.
+
+## Future test matrix (all NOT RUN)
+| ID | Expected evidence |
+|---|---|
+| ID-01 | Valid isolated workload profile authenticates only its registered scope; no implicit operation grant |
+| ID-02 | Invalid signature, issuer, audience, algorithm, token kind, unknown key or expiration rejected |
+| ID-03 | Untrusted certificate, forged forwarded header, wrong SAN and sender-binding mismatch rejected |
+| ID-04 | Cross-project/environment, ambiguous/disabled binding and unregistered principal rejected |
+| ID-05 | Workload admin access and self-enrollment mutation denied |
+| ID-06 | Concurrent single-use assertion replay: at most one consumption; restart retains replay state |
+| ID-07 | Registry, verifier, replay-store or clock failure denies affected operations |
+| ID-08 | Key rotation and enrollment disable invalidate affected use within specified bounds |
+| ID-09 | Authenticated identity without trusted task/delegation or policy denied before provider call |
+| ID-10 | No raw identity credential or sensitive claims in logs/metadata/agent outputs |
+
+References: RFC 8725 https://www.rfc-editor.org/rfc/rfc8725.html ; RFC 8705 https://www.rfc-editor.org/rfc/rfc8705.html ; RFC 9700 https://www.rfc-editor.org/rfc/rfc9700.html . These guide validation and sender constraint, not a claim of protocol conformance. Review exact issuer-specific profiles before implementation.
