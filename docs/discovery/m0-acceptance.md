@@ -1,0 +1,23 @@
+# M0 discovery acceptance evidence
+
+Date: 2026-12-02. Scope: discovery only; no production qualification, credentials or consumer modifications.
+
+| Delivery | Reviewed exact PR head | Merge commit | PR validation | Post-merge validation |
+|---|---|---|---|---|
+| Foundation #1 | 699b241247fc3f0bf74ec9316146c1a831f40719 | ee76678e899c6d3696a4b69ed592d694e8ed51bd | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46806328379) | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46806621456) |
+| Inventory #31 | a53a7209461441157ca33712a14700b5ff1e2959 | 9f52da5185b9ec326ceaa5fcf52d4578682f8c6d | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46806691415) | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46808306509) |
+| Backend benchmark #32 | f7ecdbdfb34315a41b40f5e4147cea3061431c28 | aab4e828af9e3b73d1491d78c0be3b36416d25c0 | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46806700298) | [PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46808413961) |
+
+All three listed heads have completed Codex code review with no remaining findings. Review receipts: [#1](https://github.com/vinicius-ssantos/credential-authority-platform/pull/1), [#31](https://github.com/vinicius-ssantos/credential-authority-platform/pull/31#issuecomment-7334481037), [#32](https://github.com/vinicius-ssantos/credential-authority-platform/pull/32#issuecomment-7334482267). This is automated code review evidence, not a dedicated security-review receipt.
+
+## M0-01 disposition
+
+Accept the redacted, commit-bound reference inventory and its scoped implementation. The 11 original commits were recomputed after the P2 correction with identical counts, schema validation passed, and the corrected inventory passed four unit tests. Neither counts nor zero values establish active credentials, permissions or provider state. Archive the completed inventory change and promote its requirements; close #2 only after this acceptance record is integrated and verified.
+
+## M0-02 disposition
+
+The combined inventory/benchmark tree was tested before merge and the resulting integrated commit aab4e828af9e3b73d1491d78c0be3b36416d25c0 was tested again: 8/8 unit tests, 3/3 strict OpenSpec changes, real OpenBao digest-pinned synthetic smoke 13/13 reported checks including cleanup, and post-merge CI PASS. See credential-backends.md for the proposed MVP decision CAP-M0-02-D1 and remaining limitations. Keep #3 and its change open until the decision is independently reviewed and accepted. No comparative runtime claim for Infisical.
+
+## Governance
+
+Main remains unprotected on the private GitHub plan. CI and review are advisory evidence; this is not independently enforced admission. M1-02 remains responsible for qualifying the independent authority before privileged implementation. M0-03 and all live provider operations remain gated by their documented dependencies. No production keys, grants or migrations were authorized or exercised.

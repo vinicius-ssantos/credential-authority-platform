@@ -5,5 +5,5 @@
 
 ## 2. Verification
 - [x] 2.1 Run tests, strict OpenSpec and diff checks.
-- [ ] 2.2 Publish PR and commit-bound evidence.
-- [ ] 2.3 Independent review and acceptance before closure/archive.
+- [x] 2.2 Publish PR and commit-bound evidence.
+- [x] 2.3 Independent review and acceptance before closure/archive.
