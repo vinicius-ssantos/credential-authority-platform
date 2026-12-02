@@ -1,6 +1,6 @@
 # M0-03 - GitHub App sandbox plan
 
-Status: design ready for acceptance review; dependencies #2 and #3 accepted and closed. Issue #4. All provider tests NOT RUN; no keys or provider resources created. This plan is not an authorization grant.
+Status: M0-03 design accepted; dependencies #2 and #3 accepted and closed. Issue #4. All provider tests NOT RUN; no keys or provider resources created. This plan is not an authorization grant.
 
 ## Isolation and permission matrix
 
@@ -53,4 +53,4 @@ For provider denials distinguish authentication/authorization denial from timeou
 - https://docs.github.com/en/rest/apps/installations?apiVersion=2026-03-10
 - https://docs.github.com/en/rest/apps/apps?apiVersion=2026-03-10
 
-Dependencies #2 and #3 closed after post-merge CI runs 46809060417 and 46874378430, respectively. Prior sandbox design review at c8439e018d18a3d4d720ead07617341dbd6be327 found no issues; CI 46806711163 passed. Current design remains subject to exact-head review and integration. Provider semantics are documentation evidence only. Recheck API support, account constraints, signer import, enrollment and cleanup at M4.
+Dependencies #2 and #3 closed after post-merge CI runs 46809060417 and 46874378430, respectively. Prior sandbox design review at c8439e018d18a3d4d720ead07617341dbd6be327 found no issues; CI 46806711163 passed. Final design head ac3bcbefbe6093ab9bb52b82ff199934c2b9f456 passed independent Codex code review without findings and CI 46874673559; merge bf237626710b015082538ff78ce1fe73e48107fc passed post-merge CI 46874977876. Acceptance is planning only; the 13 listed live provider tests remain NOT RUN. M1-01 additionally requires provider-side containment of compromised issuing authority, negative old-key issuance and positive replacement controls before recovery (see docs/security/threat-model.md). Provider semantics are documentation evidence only. Recheck API support, account constraints, signer import, enrollment and cleanup at M4.

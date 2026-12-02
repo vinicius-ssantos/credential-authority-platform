@@ -1,6 +1,6 @@
 # CAP threat model
 
-Status: M1-01 design draft; #2 accepted and closed. Date: 2026-12-02. All future-control tests below are NOT RUN unless a separate milestone records exact evidence. M0 discovery and synthetic OpenBao smoke tests do not qualify production security.
+Status: M1-01 threat-model design accepted; #2 accepted and closed. Date: 2026-12-02. All future-control tests below are NOT RUN unless a separate milestone records exact evidence. M0 discovery and synthetic OpenBao smoke tests do not qualify production security.
 
 ## Assets and adversaries
 
@@ -79,3 +79,7 @@ Assume malicious or prompt-injected agents, compromised client credentials, untr
 ## Design acceptance boundary
 
 M1-01 accepts the threat model and traceability, not implementation. Every listed test remains assigned to its future milestone. M1-02 must verify ADRs and independent governance; M15 gates production. References: CAP ADRs 0002, 0004-0007, docs/architecture.md, docs/discovery/inventory.md, docs/discovery/ci-governance.md and the Git Authority Platform README (https://github.com/vinicius-ssantos/git-authority-platform). No provider keys or consumers modified.
+
+## Acceptance evidence (2026-12-02)
+
+PR #35 original review identified P1 compromised issuing authority containment. The correction at 308737763006d3a847f27c4468c542d1d2684d46 received [independent Codex code review](https://github.com/vinicius-ssantos/credential-authority-platform/pull/35#issuecomment-7344423582) without findings; the original thread was resolved. [PR CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46874512877) passed. Combined integration tree 4c2ee43221275a66708fc9e7dc39531783be2ba2 passed 8/8 existing unit tests, strict OpenSpec 5/5 and diff validation. Merge 3a811ba61242cec53ca795e64de0b6011345e880 passed [post-merge CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46875106280). This is design and traceability acceptance, not evidence of live attack resistance, qualified issuing authority, independent admission, provider recovery or production readiness. Future threat-control tests remain NOT RUN. Close #5 only after the archival record is integrated and verified.
