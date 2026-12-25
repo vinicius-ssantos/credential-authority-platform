@@ -119,7 +119,7 @@ def enroll_identities():
         {"issuer": ADMIN_ISSUER, "subject": "operator", "keys": [{"public_key": public, "not_after": None}]}]}))
     write("/vol/admin/audit.jsonl", "")
     AuditLog("/vol/admin/audit.jsonl").append({"event": "registry_change", "admin": "enrollment", "jti": "-",
-                                              "version": 1, "digest": digest(initial)})
+                                              "version": 1, "digest": digest(initial), "registry": initial})
 
 
 def wait_for_bao():

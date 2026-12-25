@@ -448,6 +448,15 @@ def identity_scenarios(lab):
 
     disable = {"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-b", "expected_version": 6}
     lab.check("enabled_identity_reaches_policy", allowed(lab.call(task="task-beta", **{"as": "agent-b"})))
+    # A rolled back registry must not become authoritative through a later administrator change.
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", saved)
+    reply, _ = lab.administer({"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-s",
+                               "expected_version": 2})
+    lab.check("admin_refuses_to_build_on_rolled_back_registry", reply == {"refused": "registry_rollback"}, reply)
+    repaired = lab.tool([("registry", "rw"), ("admin", "rw")], "cap.registry", "recommit").stdout
+    lab.check("recommit_restores_committed_registry",
+              json.loads(repaired or "{}") == {"version": 6} and allowed(lab.call()), repaired)
+
     before_disable = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
     lab.administer(disable)
     disabled = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout

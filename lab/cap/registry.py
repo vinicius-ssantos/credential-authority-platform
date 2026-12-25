@@ -41,14 +41,19 @@ def digest(registry):
     return hashlib.sha256(serialize(registry).encode()).hexdigest()
 
 
-def require_committed(registry, audit_path=ADMIN_AUDIT):
-    """Only the registry the administrator last committed is usable, whatever a reader saw before."""
+def last_commit(audit_path):
     commits = [e for e in AuditLog(audit_path).entries() if e["event"] == "registry_change"]
     if not commits:
         raise Deny("registry_unavailable", 503)
-    if registry["version"] < commits[-1]["version"]:
+    return commits[-1]
+
+
+def require_committed(registry, audit_path=ADMIN_AUDIT):
+    """Only the registry the administrator last committed is usable, whatever a reader saw before."""
+    committed = last_commit(audit_path)
+    if registry["version"] < committed["version"]:
         raise Deny("registry_rollback", 503)
-    if (registry["version"], digest(registry)) != (commits[-1]["version"], commits[-1]["digest"]):
+    if (registry["version"], digest(registry)) != (committed["version"], committed["digest"]):
         raise Deny("registry_uncommitted", 503)
 
 
@@ -99,6 +104,15 @@ def apply_change(registry, change):
     return {"version": registry["version"] + 1, "bindings": bindings}
 
 
+def recommit(registry_path=REGISTRY, audit_path=ADMIN_AUDIT):
+    """Rewrite the file from the last committed snapshot. It can only restore what was authorized."""
+    with open(audit_path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        committed = last_commit(audit_path)["registry"]
+        write(committed, registry_path)
+        return committed["version"]
+
+
 def register(token, raw, registry_path=REGISTRY, admins_path=ADMINS, audit_path=ADMIN_AUDIT):
     """Authenticate the administrator, then apply one change."""
     # Replay check, version check, audit append and replacement are one section across processes.
@@ -114,11 +128,13 @@ def _register(token, raw, registry_path, admins_path, audit_path):
     if any(e.get("jti") == claims["jti"] for e in audit.entries()):
         raise Deny("replayed_assertion", 409)
     change = json.loads(raw)
-    updated = apply_change(load(registry_path), change)
+    current = load(registry_path)
+    require_committed(current, audit_path)  # Never build on a restored or edited file.
+    updated = apply_change(current, change)
     # Intent is durable before the registry changes; a failed audit write changes nothing.
     audit.append({"event": "registry_change", "id": uuid.uuid4().hex, "admin": admin["subject"],
                   "jti": claims["jti"], "action": change["action"], "subject": change["subject"],
-                  "version": updated["version"], "digest": digest(updated)})
+                  "version": updated["version"], "digest": digest(updated), "registry": updated})
     write(updated, registry_path)
     return updated["version"]
 
@@ -139,6 +155,8 @@ def main(argv):
             print(json.dumps({"version": register(argv[1], argv[2].encode())}))
         except Deny as denial:
             print(json.dumps({"refused": denial.reason}))
+    elif argv[0] == "recommit":
+        print(json.dumps({"version": recommit()}))
     else:
         raise SystemExit("unknown command")
 
