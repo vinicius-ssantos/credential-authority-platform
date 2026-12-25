@@ -31,7 +31,7 @@ GitHub documents a one-hour installation token lifetime. CAP task authorization 
 | ID | Test | Expected outcome | State |
 |---|---|---|---|
 | GH-01 | Valid sandbox task, explicit repo ID and read scopes | Issue internal token; response scope and expiry verified | PASS (agent-started) |
-| GH-02 | Read synthetic private file | Expected marker matches internally; metadata result only | PASS (agent-started) |
+| GH-02 | Read synthetic private file | Expected marker matches internally; metadata result only | PARTIAL |
 | GH-03 | Empty or omitted scope fields | Local deny; no provider request | NOT RUN |
 | GH-04 | Unknown/negative repo or installation | Local deny; separately verify provider denies negative private repo with positive token | PASS (agent-started) |
 | GH-05 | Request write scope or typed write | Local deny; controlled provider negative write probe only on positive fixture with no write grant | PARTIAL |

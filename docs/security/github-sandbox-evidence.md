@@ -17,7 +17,7 @@ design says no agent use. This run does not satisfy that requirement, so task 2.
 | ID | Live result |
 |---|---|
 | GH-01 | PASS: issued for one repository, scope and expiry accepted by the broker |
-| GH-02 | PASS: private file read returned non-empty typed content (no marker comparison) |
+| GH-02 | PARTIAL: private file read returned non-empty typed content; the expected marker was not compared |
 | GH-04 | PASS: local deny, and the provider denied the negative repository to a positive token |
 | GH-05 | PARTIAL: the provider refused a write; local denial of typed writes was not exercised live |
 | GH-09 | PASS: revocation acknowledged and a following read denied |
