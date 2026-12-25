@@ -32,14 +32,14 @@ EXCLUDES = (
     ":(exclude,glob,icase)**/node_modules/**", ":(exclude,glob,icase)**/vendor/**",
 )
 
-def git(root, *args):
+def git(root, *args, stderr=subprocess.DEVNULL):
     # Prevent inherited Git overrides, global/system config and replacement
     # refs from changing snapshot resolution or matching semantics.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
                GIT_ATTR_NOSYSTEM="1", GIT_NO_REPLACE_OBJECTS="1")
     return subprocess.run(["git", "-C", str(root), *args], env=env,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=stderr,
                           check=False, timeout=60)
 
 def snapshot_counts(root, sha):

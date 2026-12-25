@@ -68,10 +68,13 @@ def snapshot(root, stage):
     if (objects / "info" / "alternates").exists():
         raise Unsupported("unsupported-alternates")
     tips = {head}
-    for ref in lines(root, "for-each-ref", "--format=%(refname)"):
-        commit = git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
-        if commit.returncode == 0:
-            tips.add(commit.stdout.decode().strip())
+    # Git skips a malformed ref with only a warning; treat that, or a missing object, as unreadable history.
+    refs = git(root, "for-each-ref", "--format=%(refname)", stderr=subprocess.PIPE)
+    if refs.returncode or refs.stderr:
+        raise ValueError("unreadable refs")
+    for ref in refs.stdout.decode("utf-8", "surrogateescape").splitlines():
+        if lines(root, "cat-file", "-t", ref + "^{}") == ["commit"]:
+            tips.add(lines(root, "rev-parse", "--verify", ref + "^{}")[0])
     bare = stage / "repo"
     bare.mkdir()
     fmt = "sha1" if len(head) == 40 else "sha256"
@@ -97,14 +100,22 @@ def run_scanner(stage, tips):
               "--redact=100", "--no-banner", "--no-color", "--report-format", "template",
               "--report-template", "/work/report.tmpl", "--report-path", "-", "--exit-code", str(LEAKS),
               "--log-opts=--full-history --diff-merges=separate " + " ".join(tips)]
+    if docker(*create).returncode:
+        raise ValueError("container setup failed")
     try:
-        for step in (create, ["cp", str(stage), name + ":/work"]):
-            if docker(*step).returncode:
-                raise ValueError("container setup failed")
+        if docker("cp", str(stage), name + ":/work").returncode:
+            raise ValueError("container setup failed")
         done = docker("start", "-a", name)
         return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
     finally:
-        docker("rm", "-f", name, timeout=120)
+        remove_container(name)
+
+
+def remove_container(name):
+    """The container holds a copy of the history: an unconfirmed removal must reach the operator."""
+    if docker("rm", "-f", name, timeout=120).returncode:
+        print(f"container {name} was not removed; remove it: docker rm -f {name}", file=sys.stderr)
+        raise Unsupported("cleanup-failed")
 
 
 def interpret(code, report, log):

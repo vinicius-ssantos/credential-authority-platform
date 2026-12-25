@@ -31,6 +31,10 @@ Discovery SHALL report a failed or partial scan as such and SHALL NOT present it
 - **WHEN** the scanner reports an error even though it exits successfully
 - **THEN** the repository is `scan-error` with no counts
 
+#### Scenario: Unreadable ref or leftover container
+- **WHEN** a ref is malformed or points to a missing object, or the scanner container cannot be removed
+- **THEN** the repository is not reported as scanned, and a leftover container is named to the operator
+
 ### Requirement: Variable names without values
 Discovery SHALL list environment variable names referenced by tracked files at HEAD from recognized syntax only, with how each was referenced.
 
