@@ -179,7 +179,7 @@ class CatalogTest(unittest.TestCase):
     def test_every_operation_is_read_only_and_matches_the_requests_made(self):
         calls = []
         provider = Provider("http://provider", {"installation_id": 1, "repositories": {"1": "o/r"}})
-        provider._call = lambda method, path, bearer, body=None: calls.append((method, path))
+        provider._call = lambda method, path, bearer, body=None, limit=None: calls.append((method, path))
         for name, entry in CATALOG.items():
             self.assertEqual(set(entry["permissions"].values()), {"read"}, name)
             request = {"operation": name, "repository_id": 1, **{f: "README.md" for f in entry["fields"]}}

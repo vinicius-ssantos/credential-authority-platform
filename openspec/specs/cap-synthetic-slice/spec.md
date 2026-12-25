@@ -110,7 +110,7 @@ limit requests per certificate without writing one audit record per refused requ
 - **THEN** it is refused
 
 ### Requirement: Bounded revocation confirmation
-The broker SHALL repeat the confirmation read a bounded number of times while it is not denied, and SHALL
+The broker SHALL repeat the confirmation read within a bounded count and elapsed time while it is not denied, and SHALL
 report a token as revoked only after the provider denies it.
 
 #### Scenario: Revocation applies late

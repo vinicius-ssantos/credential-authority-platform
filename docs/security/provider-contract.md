@@ -9,7 +9,7 @@ The broker is `lab/cap/broker.py`.
 | Reissue | A new operation issues a new token under fresh authorization. | None automatic. |
 | Renew | Unsupported: an installation token cannot be extended. | - |
 | Validate | Unsupported: there is no introspection; only use shows validity. | - |
-| Revoke | `DELETE /installation/token` with the token itself, confirmed by a denied read. | Up to 3 attempts on transport or 5xx; the confirmation read is repeated for under 4 s while not denied; otherwise `revocation_unconfirmed`. |
+| Revoke | `DELETE /installation/token` with the token itself, confirmed by a denied read. | Up to 3 attempts on transport or 5xx; the confirmation read is repeated within a 6 s budget while not denied; otherwise `revocation_unconfirmed`. |
 | Rotate token | Unsupported and unnecessary: tokens are not reused. | - |
 | Rotate App key | Manual, in provider settings, by the owner. CAP cannot do it through the API. | - |
 

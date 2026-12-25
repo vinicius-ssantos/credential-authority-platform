@@ -580,6 +580,12 @@ def contract_scenarios(lab):
     reply = lab.call()
     lab.check("contract_revocation_propagation_delay_confirmed",
               allowed(reply) and reply["body"].get("grant_state") == "revoked_confirmed", reply)
+    lab.fault(revoke="hanging")
+    started = time.monotonic()
+    reply = lab.call()
+    elapsed = time.monotonic() - started
+    lab.check("contract_hanging_confirmation_is_bounded_in_time",
+              reply["body"].get("grant_state") == "revocation_unconfirmed" and elapsed < 10, (reply, elapsed))
     lab.fault(revoke="ineffective")
     reply = lab.call()
     lab.check("contract_token_still_accepted_is_never_confirmed",

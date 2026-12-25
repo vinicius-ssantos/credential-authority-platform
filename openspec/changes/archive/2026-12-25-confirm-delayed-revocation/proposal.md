@@ -12,4 +12,4 @@ None.
 - `cap-synthetic-slice`: adds bounded revocation confirmation.
 
 ## Impact
-Synthetic lab and the sandbox report. A failing operation can take up to 4 s longer.
+Synthetic lab and the sandbox report. A failing operation can take up to 6 s longer.

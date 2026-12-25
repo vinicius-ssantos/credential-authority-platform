@@ -53,9 +53,11 @@ class Provider:
         if not all(_FULL_NAME.fullmatch(name) and ".." not in name for name in self.repositories.values()):
             raise ValueError("invalid repository name in provider configuration")
 
-    def _call(self, method, path, bearer, body=None):
+    def _call(self, method, path, bearer, body=None, limit=None):
         headers = dict(GITHUB_HEADERS, Authorization="Bearer " + bearer)
-        return request_json(method, self.url + path, body, headers, timeout=10 if "https" in self.url else 3)
+        timeout = 10 if "https" in self.url else 3
+        return request_json(method, self.url + path, body, headers,
+                            timeout=timeout if limit is None else min(timeout, limit))
 
     def issue(self, app_jwt, repository_id, permissions):
         return self._call("POST", f"/app/installations/{self.installation_id}/access_tokens", app_jwt,
@@ -66,9 +68,9 @@ class Provider:
             raise Deny("repository_not_configured")
         return "/repos/" + self.repositories[repository_id]
 
-    def read(self, token, request):
+    def read(self, token, request, limit=None):
         suffix = f"/contents/{request['path']}" if "path" in request else ""
-        return self._call("GET", self.repository_path(request["repository_id"]) + suffix, token)
+        return self._call("GET", self.repository_path(request["repository_id"]) + suffix, token, limit=limit)
 
     def write_probe(self, token, repository_id):
         """Used only by the sandbox probe to prove the provider refuses a write."""

@@ -23,6 +23,7 @@ DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 REVOKE_ATTEMPTS = 3
 # Waits before each repeat of the confirmation read: revocation may take a moment to apply at the provider.
 CONFIRM_DELAYS = (0.25, 0.5, 1, 2)
+CONFIRM_BUDGET = 6  # Seconds for all confirmation reads and waits together.
 DEFAULT_REQUESTS_PER_MINUTE = 600
 
 
@@ -180,10 +181,13 @@ class Broker:
             print("revocation_unconfirmed revoke_status", status, flush=True)
             return "revocation_unconfirmed"
         seen = []
+        deadline = time.monotonic() + CONFIRM_BUDGET
         for delay in (0, *CONFIRM_DELAYS):
+            if deadline - time.monotonic() <= delay:
+                break
             time.sleep(delay)
             try:
-                status, _ = self.provider.read(token, request)
+                status, _ = self.provider.read(token, request, limit=deadline - time.monotonic())
             except OSError:
                 status = None
             seen.append(status)
