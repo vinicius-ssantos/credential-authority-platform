@@ -69,6 +69,14 @@ def apply_change(document, change, bindings, now):
     return {"version": document["version"] + 1, "tasks": tasks}
 
 
+def unique_object(pairs):
+    """Refuse duplicate keys: two readers of one body must not see two requests."""
+    names = [name for name, _ in pairs]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
 def parse_request(request):
     if not isinstance(request, dict):
         raise Deny("invalid_request", 400)

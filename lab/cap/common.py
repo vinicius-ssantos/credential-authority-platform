@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 MAX_BODY = 16 * 1024
+MAX_RESPONSE = 1024 * 1024
 
 
 class Deny(Exception):
@@ -38,11 +39,13 @@ def request_json(method, url, body=None, headers=None, timeout=5, context=None):
         urllib.request.ProxyHandler({}), _NoRedirect, urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(request, timeout=timeout) as response:
-            status, raw = response.status, response.read()
+            status, raw = response.status, response.read(MAX_RESPONSE + 1)
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read()
+        status, raw = error.code, error.read(MAX_RESPONSE + 1)
     except http.client.HTTPException as error:
         raise OSError("malformed response") from error
+    if len(raw) > MAX_RESPONSE:
+        raise OSError("response too large")
     try:
         return status, json.loads(raw) if raw else {}
     except ValueError:
@@ -56,6 +59,9 @@ class JsonHandler(BaseHTTPRequestHandler):
     def body(self):
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 <= length <= MAX_BODY:
+            # Drain a moderate excess so the caller reads the reason instead of a connection reset.
+            if 0 < length <= 4 * MAX_BODY:
+                self.rfile.read(length)
             raise Deny("payload_too_large", 413)
         return self.rfile.read(length)
 

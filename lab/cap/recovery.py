@@ -3,6 +3,7 @@ import json
 import os
 import sqlite3
 import sys
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -37,8 +38,18 @@ def main(argv):
     elif command in ("contain", "release"):
         disabled = set(load_json("/vol/control/containment.json")["disabled_principals"])
         disabled = sorted(disabled | {argv[1]} if command == "contain" else disabled - {argv[1]})
-        replace("/vol/control/containment.json", json.dumps({"disabled_principals": disabled}))
+        control = load_json("/vol/control/containment.json")
+        replace("/vol/control/containment.json", json.dumps(dict(control, disabled_principals=disabled)))
         print(json.dumps({"disabled_principals": disabled}))
+    elif command == "rate":
+        control = load_json("/vol/control/containment.json")
+        replace("/vol/control/containment.json", json.dumps(dict(control, requests_per_minute=int(argv[1]))))
+        print(json.dumps({"requests_per_minute": int(argv[1])}))
+    elif command == "leases":
+        leases = STATE.leases(time.time())
+        print(json.dumps({"leases": [{k: r[k] for k in ("id", "state", "outcome", "not_after")} for r in leases]}))
+    elif command == "settle":
+        print(json.dumps({"settled": STATE.settle(time.time())}))
     elif command == "backup":
         copy("/vol/state/state.sqlite", BACKUP)
         print(json.dumps({"backup": "ok"}))

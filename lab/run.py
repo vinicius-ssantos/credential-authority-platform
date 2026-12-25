@@ -86,10 +86,15 @@ class Lab:
             raise RuntimeError("bootstrap failed: " + result.stderr[-600:])
 
     def recovery(self, *command):
-        mounts = [("audit", "ro"), ("state", "rw"), ("control", "rw"), ("operator", "rw")]
-        result = self.run("recovery", ["backend"], mounts, ["cap.recovery", *command], detach=False)
+        result = self.run("recovery", ["backend"], self.recovery_mounts(command[0]), ["cap.recovery", *command],
+                          detach=False)
         self.outputs.append(result.stdout + result.stderr)
         return result.returncode, json.loads(result.stdout or "{}")
+
+    def recovery_mounts(self, command):
+        """Only settlement appends to the audit log; every other recovery command reads it."""
+        return [("audit", "rw" if command == "settle" else "ro"), ("state", "rw"), ("control", "rw"),
+                ("operator", "rw")]
 
     def tool(self, mounts, *command):
         """One-shot container with exactly the listed volumes."""
@@ -338,6 +343,8 @@ def scenarios(lab):
     lab.fault(issue="ok")
 
     contract_scenarios(lab)
+    firewall_scenarios(lab)
+    lifecycle_scenarios(lab)
 
     # --- containment, custody seal, audit failure ---
     lab.recovery("contain", "agent-a")
@@ -570,6 +577,74 @@ def contract_scenarios(lab):
               reply["body"].get("grant_state") == "revocation_unconfirmed"
               and lab.stats()["revoke_attempts"] == before + 3, reply)
     lab.fault(revoke="ok")
+
+
+def firewall_scenarios(lab):
+    """Hostile payloads, hostile provider answers and floods."""
+    read = '"operation": "repo.read_content", "repository_id": 1001'
+    cases = {
+        "duplicate_key": ('{"operation": "repo.read_content", "repository_id": 1002, "repository_id": 1001,'
+                          ' "path": "README.md"}', "invalid_request"),
+        "protected_ref_parameter": ('{%s, "path": "README.md", "ref": "main"}' % read, "invalid_request"),
+        "caller_url": ('{%s, "path": "README.md", "url": "http://169.254.169.254/"}' % read, "invalid_request"),
+        "encoded_traversal": ('{%s, "path": "%%2e%%2e/x"}' % read, "invalid_path"),
+        "query_in_path": ('{%s, "path": "README.md?ref=x"}' % read, "invalid_path"),
+        "absolute_path": ('{%s, "path": "//provider/x"}' % read, "invalid_path"),
+        "oversized_body": ('{%s, "path": "%s"}' % (read, "a" * 20000), "payload_too_large"),
+    }
+    before = lab.stats()["issued"]
+    for label, (raw, reason) in cases.items():
+        reply = lab.call(raw=raw)
+        lab.check(f"firewall_{label}_refused", denied(reply, reason), reply)
+    lab.check("firewall_refusals_never_reached_provider", lab.stats()["issued"] == before)
+
+    for fault in ("redirect", "huge"):
+        lab.fault(read=fault)
+        reply = lab.call()
+        lab.check(f"firewall_provider_{fault}_refused",
+                  denied(reply, "provider_read_failed") and lab.stats()["sink_hits"] == 0, reply)
+    lab.fault(read="ok")
+
+    records = "print(sum('rate_limited' in line for line in open('/vol/audit/audit.jsonl')))"
+    before = lab.stats()["issued"]
+    lab.recovery("rate", "0")
+    replies = lab.call(repeat=8)
+    lab.check("rate_limit_refuses_flood",
+              all(r["status"] == 429 for r in replies) and lab.stats()["issued"] == before, replies)
+    observed = lab.py("broker", records)
+    lab.check("rate_limit_flood_costs_one_record", observed == "1", observed)
+    lab.recovery("rate", "600")
+    lab.check("rate_limit_lifted_by_operator", allowed(lab.call()))
+
+
+def lifecycle_scenarios(lab):
+    """Leases: one token per operation, and nothing called revoked without proof."""
+    before = set(lab.stats() and lab.tokens)
+    replies = [lab.call(), lab.call()]
+    lab.stats()
+    lab.check("no_token_is_cached_or_reused",
+              all(allowed(r) for r in replies) and len(lab.tokens - before) == 2, len(lab.tokens - before))
+    lab.fault(issue="no_expiry", revoke="fail")
+    lab.call()
+    lab.fault(issue="ok", revoke="ok")
+    _, report = lab.recovery("leases")
+    leases = report.get("leases", [])
+    unproven = [l for l in leases if l["state"] in ("unknown", "revocation_unconfirmed")]
+    lab.check("unproven_leases_are_pending_not_revoked",
+              unproven and all(l["outcome"] in ("pending", "unbounded") for l in unproven), unproven)
+    lab.check("unusable_provider_expiry_is_unbounded", any(l["outcome"] == "unbounded" for l in unproven), unproven)
+    _, settled = lab.recovery("settle")
+    lab.check("live_leases_are_not_settled_early", settled == {"settled": 0}, settled)
+    later = lab.tool(lab.recovery_mounts("settle"), "cap.registry_fixture", "settle-later")
+    _, after = lab.recovery("leases")
+    outcomes = {l["id"]: l["outcome"] for l in after.get("leases", [])}
+    bounded = [l["id"] for l in unproven if l["outcome"] == "pending"]
+    lab.check("expired_leases_settle_as_unconfirmed",
+              later.returncode == 0 and later.stdout.strip() == str(len(bounded)) and bounded
+              and all(outcomes[i] == "expired_by_time" for i in bounded), (later.stdout, later.stderr[-300:]))
+    lab.check("unbounded_leases_are_never_settled",
+              any(o == "unbounded" for o in outcomes.values()), outcomes)
+    lab.check("broker_serves_after_operator_settlement", allowed(lab.call()))
 
 
 def policy_scenarios(lab):

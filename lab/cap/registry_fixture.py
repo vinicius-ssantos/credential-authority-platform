@@ -17,6 +17,11 @@ elif sys.argv[1] == "policy-read":
     print(Path("/vol/registry/policy.json").read_text(encoding="utf-8"), end="")
 elif sys.argv[1] == "policy-write":
     Path("/vol/registry/policy.json").write_text(sys.argv[2], encoding="utf-8")
+elif sys.argv[1] == "settle-later":  # The drill cannot wait an hour for a token to expire.
+    import time
+
+    from .recovery import STATE
+    print(STATE.settle(time.time() + 7200))
 elif sys.argv[1] == "write":
     PATH.write_text(sys.argv[2], encoding="utf-8")
 else:  # race: the same signed change submitted by several registrar processes at once

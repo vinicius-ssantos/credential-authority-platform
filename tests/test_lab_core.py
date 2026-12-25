@@ -1,5 +1,6 @@
 """Offline tests of the lab's audit, state and policy logic. The live lab is lab/run.py."""
 from pathlib import Path
+import json
 import sys
 import tempfile
 import unittest
@@ -10,7 +11,9 @@ from cap.audit import AuditLog  # noqa: E402
 from cap.common import Deny  # noqa: E402
 from cap.issuer import Provider, typed_result  # noqa: E402
 from cap.policy import CATALOG, apply_change, authorize, parse_request, validate  # noqa: E402
-from cap.state import State  # noqa: E402
+from cap.limiter import Limiter  # noqa: E402
+from cap.policy import unique_object  # noqa: E402
+from cap.state import State, classify  # noqa: E402
 
 DENIED = {"event": "denied", "reason": "synthetic"}
 
@@ -95,6 +98,50 @@ class TypedResultTest(unittest.TestCase):
         for name in ("a/../b", "a/b/c", "a/b?x=1", "https://x/y"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 Provider("http://x", {"installation_id": 1, "repositories": {"1": name}})
+
+
+class LeaseTest(StateTest):
+    def grant(self, state, **extra):
+        self.state.record(dict({"event": "grant", "grant_id": "g", "principal": "a", "task": "t",
+                                "repository_id": 1, "state": state}, **extra))
+
+    def test_illegal_transitions_are_refused(self):
+        self.grant("requested", not_after=100)
+        self.grant("issued", not_after=200)
+        self.grant("revoked_confirmed")
+        for state in ("issued", "requested", "expired_unconfirmed"):
+            with self.assertRaises(Deny) as caught:
+                self.grant(state)
+            self.assertEqual(caught.exception.reason, "invalid_lease_transition")
+
+    def test_only_an_expired_bound_settles_and_it_is_not_called_revoked(self):
+        self.grant("requested", not_after=100)
+        self.grant("unknown")
+        self.assertEqual(self.state.leases(50)[0]["outcome"], "pending")
+        self.assertEqual(self.state.settle(100), 0)
+        self.assertEqual(self.state.settle(101), 1)
+        self.assertEqual(self.state.leases(101)[0]["outcome"], "expired_by_time")
+
+    def test_unstated_bound_never_expires(self):
+        self.grant("requested", not_after=100)
+        self.grant("issued", not_after=None)
+        self.grant("revocation_unconfirmed")
+        self.assertEqual(self.state.settle(10**12), 0)
+        self.assertEqual(classify("revocation_unconfirmed", None, 10**12), "unbounded")
+
+
+class FirewallTest(unittest.TestCase):
+    def test_limit_is_per_key_and_slides(self):
+        limiter = Limiter()
+        self.assertEqual(limiter.admit("a", 1, 0), (True, False))
+        self.assertEqual(limiter.admit("a", 1, 1), (False, True))
+        self.assertEqual(limiter.admit("a", 1, 2), (False, False))
+        self.assertEqual(limiter.admit("b", 1, 2), (True, False))
+        self.assertEqual(limiter.admit("a", 1, 60), (True, False))
+
+    def test_duplicate_keys_are_refused(self):
+        with self.assertRaises(ValueError):
+            json.loads('{"a": 1, "a": 2}', object_pairs_hook=unique_object)
 
 
 class PolicyAdministrationTest(unittest.TestCase):
