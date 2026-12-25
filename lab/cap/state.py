@@ -44,13 +44,17 @@ def classify(state, not_after, now):
 
 
 @contextmanager
-def writer_lock(path):
-    """Broker and operator are separate processes writing one chain."""
-    if fcntl is None:  # Offline tests on Windows; the lab is Linux.
+def audit_lock(path, write=False):
+    """Broker and operator are separate processes on one chain. Readers work on a read-only mount."""
+    if fcntl is None or (not write and not path.exists()):  # No flock on Windows; a missing log fails later.
         yield
         return
-    with open(f"{path}.lock", "a") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    try:
+        handle = open(path, "a" if write else "r", encoding="utf-8")
+    except OSError:
+        raise Deny("audit_unavailable", 503) from None
+    with handle:
+        fcntl.flock(handle, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
         yield
 
 
@@ -95,22 +99,25 @@ class State:
 
     def require_current(self):
         """Refuse to act on state that is older or newer than the verified audit log."""
-        with self.lock:
-            entries = self.audit.entries()
-            if not self.checkpoint_holds(entries):
-                raise Deny("quarantine_checkpoint", 503)
-            try:
-                with closing(self.connect()) as db:
-                    row = db.execute("SELECT value FROM meta WHERE key='last_seq'").fetchone()
-            except sqlite3.Error:
-                raise Deny("state_unavailable", 503) from None
-            if (row[0] if row else 0) != len(entries):
-                raise Deny("quarantine_state_mismatch", 503)
+        with self.lock, audit_lock(self.audit.path):  # Never see an entry before its projection.
+            self._verify_current()
+
+    def _verify_current(self):
+        entries = self.audit.entries()
+        if not self.checkpoint_holds(entries):
+            raise Deny("quarantine_checkpoint", 503)
+        try:
+            with closing(self.connect()) as db:
+                row = db.execute("SELECT value FROM meta WHERE key='last_seq'").fetchone()
+        except sqlite3.Error:
+            raise Deny("state_unavailable", 503) from None
+        if (row[0] if row else 0) != len(entries):
+            raise Deny("quarantine_state_mismatch", 503)
 
     def record(self, event):
         """Append and project. Writing while quarantined would let the state catch up, so refuse."""
-        with self.lock, writer_lock(self.audit.path):
-            self.require_current()
+        with self.lock, audit_lock(self.audit.path, write=True):
+            self._verify_current()
             if event["event"] == "grant":
                 with closing(self.connect()) as db:
                     row = db.execute("SELECT state FROM grants WHERE id=?", (event["grant_id"],)).fetchone()

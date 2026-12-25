@@ -86,10 +86,15 @@ class Lab:
             raise RuntimeError("bootstrap failed: " + result.stderr[-600:])
 
     def recovery(self, *command):
-        mounts = [("audit", "ro"), ("state", "rw"), ("control", "rw"), ("operator", "rw")]
-        result = self.run("recovery", ["backend"], mounts, ["cap.recovery", *command], detach=False)
+        result = self.run("recovery", ["backend"], self.recovery_mounts(command[0]), ["cap.recovery", *command],
+                          detach=False)
         self.outputs.append(result.stdout + result.stderr)
         return result.returncode, json.loads(result.stdout or "{}")
+
+    def recovery_mounts(self, command):
+        """Only settlement appends to the audit log; every other recovery command reads it."""
+        return [("audit", "rw" if command == "settle" else "ro"), ("state", "rw"), ("control", "rw"),
+                ("operator", "rw")]
 
     def tool(self, mounts, *command):
         """One-shot container with exactly the listed volumes."""
@@ -630,6 +635,16 @@ def lifecycle_scenarios(lab):
     lab.check("unusable_provider_expiry_is_unbounded", any(l["outcome"] == "unbounded" for l in unproven), unproven)
     _, settled = lab.recovery("settle")
     lab.check("live_leases_are_not_settled_early", settled == {"settled": 0}, settled)
+    later = lab.tool(lab.recovery_mounts("settle"), "cap.registry_fixture", "settle-later")
+    _, after = lab.recovery("leases")
+    outcomes = {l["id"]: l["outcome"] for l in after.get("leases", [])}
+    bounded = [l["id"] for l in unproven if l["outcome"] == "pending"]
+    lab.check("expired_leases_settle_as_unconfirmed",
+              later.returncode == 0 and later.stdout.strip() == str(len(bounded)) and bounded
+              and all(outcomes[i] == "expired_by_time" for i in bounded), (later.stdout, later.stderr[-300:]))
+    lab.check("unbounded_leases_are_never_settled",
+              any(o == "unbounded" for o in outcomes.values()), outcomes)
+    lab.check("broker_serves_after_operator_settlement", allowed(lab.call()))
 
 
 def policy_scenarios(lab):
