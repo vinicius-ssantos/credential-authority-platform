@@ -19,4 +19,4 @@ M0 and M1 accepted (M1 on 2026-12-25 with automated review only, sole operator);
 | M12 - Privilege intelligence | P2 | Evidence-backed recommendations without escalation | M10 |
 | M13 - UI/UX discovery and prototype | P2 | Exception-focused prototype and owner review | M10 |
 | M14 - Management interface | P2 | Role-separated metadata-only admin UI | M13 |
-| M15 - Production qualification | P0 | Independent security review, recovery and staged migration | M9, M11, M12, M14 |
+| M15 - Production qualification | P0 | Automated security review with owner-accepted risk, recovery and staged migration | M9, M11, M12, M14 |

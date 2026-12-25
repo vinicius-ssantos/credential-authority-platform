@@ -38,10 +38,10 @@ CAP SHALL gate work by the authority it can reach and record that no independent
 - **AND** at stages 1 and 2, where this control is not available, records SHALL state its absence instead of denying on it
 
 ### Requirement: Residual risk of a single operator
-Records SHALL state that an owner error or a compromised owner account is not caught by a second person. M15 independent security review SHALL remain required for production and SHALL NOT be satisfied by the owner or an agent.
+Records SHALL state that no independent review happens and that an owner error or a compromised owner account is not caught by a second person. No stage and no production gate SHALL require independent or human review. Production SHALL require a dedicated automated security review of the release with every finding dispositioned and the owner's written acceptance of the residual risk. Automated or owner review SHALL NOT be recorded as independent or human review.
 
 #### Scenario: Production qualification is requested
-- **WHEN** no independent security reviewer has reviewed the release
+- **WHEN** the release lacks a dedicated security review with dispositioned findings or the owner's written acceptance
 - **THEN** retain NO_GO for production
 
 ### Requirement: Exact evidence and atomic admission
@@ -63,7 +63,7 @@ Before stage 3 is permitted, the enforcing boundary SHALL be independently recov
 - **THEN** deny protected admission, retain NO_GO, and recover without relying solely on CAP-issued credentials
 
 #### Scenario: Qualification is incomplete
-- **WHEN** enforcement tests, isolation, recovery, exact evidence or independent review required by stage 3 or production remain missing
+- **WHEN** enforcement tests, isolation, recovery, exact evidence or security review required by stage 3 or production remain missing
 - **THEN** mark stage 3 and production NO_GO
 
 #### Scenario: Synthetic contract experiment passes

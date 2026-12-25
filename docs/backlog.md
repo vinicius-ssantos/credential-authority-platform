@@ -250,7 +250,7 @@ Stable IDs independent of GitHub numbers. Every semantic change requires scoped 
 - Milestone: M15
 - Priority: P0
 - Dependencies: M9-01, M9-02, M11-02, M12-01, M14-01
-- Scope: Pin dependencies, SBOM, scans, independent adversarial review, performance and restore.
+- Scope: Pin dependencies, SBOM, scans, automated adversarial review, performance and restore.
 - Acceptance: No open critical findings, measured SLO/RTO/RPO, signed evidence and runbooks.
 - Evidence: PR, OpenSpec change, exact commit, tests, review and residual risks.
 

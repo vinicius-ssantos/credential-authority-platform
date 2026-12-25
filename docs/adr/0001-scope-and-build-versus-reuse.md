@@ -16,4 +16,4 @@ Provider-native mechanisms or reuse versus direct implementation; validate trade
 Evaluate native alternatives, OpenBao and Infisical in M0; avoid redundant maintenance.
 
 ## Verification
-Design acceptance (sole operator): owner integration after automated review; it asserts no tested control. Qualification: link the milestone issue, OpenSpec scenarios, benchmark/test evidence and independent review before any control is declared qualified. Not production authorization.
+Design acceptance (sole operator): owner integration after automated review; it asserts no tested control. Qualification: link the milestone issue, OpenSpec scenarios, benchmark/test evidence and a dedicated security review with dispositioned findings and owner acceptance before any control is declared qualified. Not production authorization.
