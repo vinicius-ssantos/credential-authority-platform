@@ -11,5 +11,5 @@
 
 ## 3. Architecture acceptance
 - [x] 3.1 Refine threat model and trust boundaries (M1-01).
-- [ ] 3.2 Review ADRs, CI protections and acceptance evidence (M1-02).
-- [ ] 3.3 Archive only after every task and acceptance is verified.
+- [x] 3.2 Review ADRs, CI protections and acceptance evidence (M1-02). Automated review only, under the sole-operator staging (PR #46).
+- [x] 3.3 Archive only after every task and acceptance is verified.

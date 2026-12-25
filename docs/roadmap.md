@@ -1,6 +1,6 @@
 # Roadmap
 
-All milestones planned; dates unset until estimates and dependencies are validated. M15 gates production. Notify owner at M13 before UI implementation.
+M0 and M1 accepted (M1 on 2026-12-25 with automated review only, sole operator); the rest planned; dates unset until estimates and dependencies are validated. M15 gates production. Notify owner at M13 before UI implementation.
 
 | Milestone | Priority | Exit criterion | Depends on |
 |---|---|---|---|
