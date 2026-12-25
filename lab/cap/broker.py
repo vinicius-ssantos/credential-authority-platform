@@ -1,13 +1,15 @@
 """Typed proxy broker. The provider token never leaves this process."""
 import json
 import os
+import ssl
+import sys
 import time
 import uuid
 from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from . import identity, policy
+from . import identity, policy, registry
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json
 from .issuer import Provider, Signer, typed_result
@@ -20,8 +22,8 @@ DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 
 
 class Broker:
-    def __init__(self, registry, policy_doc, state, signer, provider, containment_path):
-        self.registry, self.policy, self.state = registry, policy_doc, state
+    def __init__(self, registry_path, policy_doc, state, signer, provider, containment_path):
+        self.registry_path, self.policy, self.state = registry_path, policy_doc, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
 
@@ -31,12 +33,15 @@ class Broker:
         except (OSError, ValueError, KeyError, TypeError):
             raise Deny("containment_unavailable", 503) from None
 
-    def handle(self, token, raw):
+    def handle(self, token, raw, peer):
         correlation = uuid.uuid4().hex
         principal = None
         try:
             self.state.require_current()
-            binding, claims = identity.verify(token, raw, self.registry)
+            # Read on every request: a disable or rotation applies without a restart.
+            current = registry.load(self.registry_path)
+            self.state.accept_registry(current["version"])
+            binding, claims = identity.verify(token, raw, current, peer)
             principal = binding["subject"]
             if self.contained(principal):
                 raise Deny("principal_contained")
@@ -132,7 +137,32 @@ class Broker:
                                "task": row["task"], "repository_id": row["repository_id"], "state": "unknown"})
 
 
-def serve(broker):
+class TlsServer(ThreadingHTTPServer):
+    """Client certificates are required; the handshake runs in the request thread, not the accept loop."""
+
+    def __init__(self, address, handler, context):
+        super().__init__(address, handler)
+        self.context = context
+
+    def finish_request(self, request, client_address):
+        request.settimeout(10)
+        with self.context.wrap_socket(request, server_side=True) as secured:
+            self.RequestHandlerClass(secured, client_address, self)
+
+    def handle_error(self, request, client_address):
+        print("connection_refused", type(sys.exc_info()[1]).__name__, flush=True)
+
+
+def tls_context(certificate, key, authority):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(certificate, key)
+    context.load_verify_locations(authority)
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
+def serve(broker, context):
     class Handler(JsonHandler):
         def do_POST(self):
             if self.path != "/v1/operations":
@@ -142,14 +172,15 @@ def serve(broker):
                 raw = self.body()
                 if scheme != "Bearer" or not token:
                     raise Deny("missing_identity", 401)
-                self.reply(*broker.handle(token, raw))
+                # Identity comes from the verified TLS peer; forwarded certificate headers are ignored.
+                self.reply(*broker.handle(token, raw, self.connection.getpeercert(binary_form=True)))
             except Deny as denial:
                 self.reply(denial.status, {"decision": "deny", "reason": denial.reason})
             except Exception as error:  # Fail closed; exception text could carry payloads.
                 print("internal_error", type(error).__name__, flush=True)
                 self.reply(500, {"decision": "deny", "reason": "internal_error"})
 
-    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    TlsServer(("0.0.0.0", 8080), Handler, context).serve_forever()
 
 
 def main():
@@ -157,7 +188,7 @@ def main():
     state = State("/vol/state/state.sqlite", audit, "/vol/control/checkpoint")
     config = load_json("/vol/registry/provider.json")
     broker = Broker(
-        load_json("/vol/registry/registry.json"), load_json("/vol/registry/policy.json"), state,
+        registry.REGISTRY, load_json("/vol/registry/policy.json"), state,
         Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"]),
         Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json")
     try:
@@ -165,7 +196,7 @@ def main():
         broker.recover_open_grants()
     except Deny as denial:
         print("startup_quarantine", denial.reason, flush=True)
-    serve(broker)
+    serve(broker, tls_context("/vol/broker/tls.crt", "/vol/broker/tls.key", "/vol/registry/ca.crt"))
 
 
 if __name__ == "__main__":

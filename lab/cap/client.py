@@ -2,6 +2,7 @@
 import hashlib
 import json
 import secrets
+import ssl
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -10,7 +11,7 @@ from pathlib import Path
 import jwt
 
 from .common import request_json
-from .identity import AUDIENCE, TOKEN_TYPE
+from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
 
 
 def main(spec):
@@ -20,6 +21,13 @@ def main(spec):
     claims = {"iss": "cap-lab-enrollment", "sub": who, "aud": AUDIENCE, "iat": now, "exp": now + 60,
               "jti": secrets.token_hex(16), "task": spec.get("task", "task-read"),
               "req": hashlib.sha256(body).hexdigest()}
+    certificate = spec.get("cert", who)
+    context = ssl.create_default_context(cafile="/vol/client/ca.crt")
+    if certificate:
+        context.load_cert_chain(f"/vol/client/{certificate}.crt", f"/vol/client/{certificate}.tls-key")
+    bound = spec.get("bound_to", certificate or who)
+    der = ssl.PEM_cert_to_DER_cert(Path(f"/vol/client/{bound}.crt").read_text())
+    claims["cnf"] = {"x5t#S256": thumbprint(der)}
     claims.update({k: now + v if k in ("iat", "exp") else v for k, v in spec.get("claims", {}).items()})
     key = Path(f"/vol/client/{spec.get('key', who)}.pem").read_bytes()
     token = jwt.encode(claims, key, algorithm="EdDSA", headers={"typ": TOKEN_TYPE})
@@ -28,8 +36,12 @@ def main(spec):
     sent = spec.get("send", spec["request"])
 
     def call(_):
-        status, response = request_json("POST", "http://broker:8080/v1/operations", json.dumps(sent).encode(),
-                                {"Authorization": "Bearer " + token}, timeout=30)
+        headers = dict(spec.get("headers", {}), Authorization="Bearer " + token)
+        try:
+            status, response = request_json("POST", "https://broker:8080/v1/operations", json.dumps(sent).encode(),
+                                            headers, timeout=30, context=context)
+        except OSError:
+            status, response = 0, {"reason": "tls_refused"}
         return {"status": status, "body": response}
 
     repeat = spec.get("repeat", 1)

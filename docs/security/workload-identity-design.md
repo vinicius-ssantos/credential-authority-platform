@@ -39,3 +39,22 @@ PR #39 exact head 53eea37d7777f87708588f1cf710432c4506fd88 received [Codex code 
 ## Offline replay storage experiment
 
 The test-only module tests/test_replay_fixture.py uses a disposable local SQLite table with a composite unique key (issuer, profile, assertion ID). Eight simultaneous independent connections attempt the same fixed tuple; one committed insertion and seven duplicate outcomes are expected. A fresh Python process checks duplicate detection after commit. Separate fictional issuer/profile tuples are checked, as are missing, corrupt and exclusively locked storage. The fixture emits only FIXTURE_RECORDED_ONLY, FIXTURE_DUPLICATE or FIXTURE_UNAVAILABLE; none is a grant or an authentication result. It has no credentials, network, identity provider, trusted time or live registry. This is an atomicity/durability primitive experiment, not operational ID-06/ID-07 qualification or a choice of SQLite for CAP production. Profile binding, globally consistent replay scope, expiry retention, failover, rollback resistance and the PostgreSQL candidate require independent implementation and tests after #6.
+
+## Synthetic implementation (2026-12-25)
+
+Implemented in `lab/` (#7) under admission stage 1: #6 is accepted and the owner asked to continue
+implementation. The status lines above describe the design draft. Identity profile: mTLS with a
+throwaway lab CA, plus a single-use EdDSA assertion bound to the client certificate (x5t#S256) and
+to the request body. The registry is versioned, re-read per request, changed only with a separate
+administrator key and audience, and refused if it moves backwards.
+
+| ID | Lab result | Limit |
+|---|---|---|
+| ID-01, ID-02 | Covered | Static keys; no issuer federation or JWKS |
+| ID-03 | Covered: untrusted CA, no certificate, wrong SAN, binding mismatch, forged header | No certificate revocation or rotation |
+| ID-04 | Cross-project, cross-environment, disabled and unregistered covered | Ambiguous binding is refused by code, not drilled live |
+| ID-05 | Covered | Same operator holds workload and administrator keys |
+| ID-06 | Concurrent replay and restart covered | One broker; no distributed replay store |
+| ID-07 | Registry corrupt and rollback, audit and state failure covered | Clock failure NOT RUN |
+| ID-08 | Rotation overlap, retirement and disable covered | Overlap expiry by elapsed time NOT RUN |
+| ID-09, ID-10 | Covered | Output scan covers tokens and keys, not every claim |

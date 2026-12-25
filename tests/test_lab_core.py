@@ -66,6 +66,16 @@ class StateTest(unittest.TestCase):
         self.assertFalse((self.root / "db").exists())
 
 
+class RegistryVersionTest(StateTest):
+    def test_registry_version_only_moves_forward_even_after_reconcile(self):
+        self.state.accept_registry(3)
+        self.state.accept_registry(3)
+        self.assertEqual(self.reason(lambda: self.state.accept_registry(2)), "registry_rollback")
+        self.state.reconcile()
+        self.assertEqual(self.reason(lambda: self.state.accept_registry(2)), "registry_rollback")
+        self.assertEqual(len(self.audit.entries()), 1)
+
+
 class TypedResultTest(unittest.TestCase):
     CONTENT = {"type": "file", "encoding": "base64", "sha": "a", "content": "aGk=",
                "download_url": "https://invalid.example/?token=synthetic"}

@@ -20,6 +20,9 @@ tree was dirty.
 
 Running against a private sandbox GitHub App is a separate, owner-only step: see [SANDBOX.md](SANDBOX.md).
 
+Identity is mTLS with a throwaway CA plus an assertion bound to the client certificate. A versioned
+registry is changed only through `cap.registry` with a separate administrator key.
+
 ## Parts
 
 | Container | Role | Networks |
@@ -34,7 +37,8 @@ One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recover
 ## Flow
 
 1. The workload signs a short-lived EdDSA assertion bound to the request body and a task ID.
-2. The broker checks audit/state currency, signature, audience, lifetime, enrolled binding and containment.
+2. The broker requires a client certificate and checks audit/state and registry currency, signature,
+   audience, lifetime, certificate binding, enrolled identity and containment.
 3. Policy allows only a listed operation on a listed repository for the delegated task, within budget.
 4. Intent is written to the audit log, OpenBao signs the App JWT and the provider issues a token for
    exactly that repository and permission set.
@@ -44,7 +48,8 @@ One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recover
 ## Limits to read before trusting a green run
 
 - The provider is an emulator written from the sandbox plan. Behavior of real GitHub is NOT_TESTED.
-- All lab traffic is plain HTTP on internal Docker networks. TLS and mTLS are NOT_TESTED.
+- Only client-to-broker traffic uses mTLS, with a CA created for one run. Custody and the emulator are
+  plain HTTP on an internal network. Certificate revocation and rotation are NOT_TESTED.
 - One person and one Docker daemon control every role, so no independence is demonstrated.
 - OpenBao restricts the broker token to one signing path; it cannot restrict what bytes are signed.
   "Only App JWTs" is enforced by broker code.
