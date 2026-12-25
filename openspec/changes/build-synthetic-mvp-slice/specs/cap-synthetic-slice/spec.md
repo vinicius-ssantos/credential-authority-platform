@@ -1,0 +1,42 @@
+## ADDED Requirements
+
+### Requirement: Disposable synthetic execution
+The slice SHALL run only with synthetic identities, keys and a provider emulator, on internal
+networks, and SHALL remove the resources it created.
+
+#### Scenario: Lab run completes
+- **WHEN** the driver finishes, successfully or not
+- **THEN** no container, volume or network of that run remains
+
+### Requirement: Verified identity and default-deny policy
+The broker SHALL authorize an operation only for a verified enrolled identity and a delegated task that
+lists the operation and repository, and SHALL consume each assertion once.
+
+#### Scenario: Identity or scope is not exactly granted
+- **WHEN** the assertion is invalid, expired, replayed or bound to other content, or the principal, task, operation or repository is not granted
+- **THEN** deny without any provider call
+
+### Requirement: Contained provider credential
+The broker SHALL request exactly the authorized repository and permissions, SHALL NOT return the token
+to the caller and SHALL report revocation as confirmed only after a denied follow-up read.
+
+#### Scenario: Provider misbehaves
+- **WHEN** the returned scope differs, issuance times out or revocation fails
+- **THEN** return no result for a wrong scope, do not retry an ambiguous issuance and record `unknown` or `revocation_unconfirmed` rather than revoked
+
+### Requirement: Audit-anchored state
+The broker SHALL record intent before a provider side effect and SHALL deny while the audit log is
+unwritable, unverifiable, behind the operator checkpoint or inconsistent with its state, without
+writing to either.
+
+#### Scenario: Older state is restored
+- **WHEN** state predating a consumed assertion is restored
+- **THEN** every request is denied until the state is rebuilt from the log, after which the consumed assertion remains denied
+
+### Requirement: Bounded evidence claims
+Every lab report SHALL name the commit and list untested items, and a passing run SHALL NOT be recorded
+as acceptance of a milestone, issue or independent control.
+
+#### Scenario: All checks pass
+- **WHEN** the lab reports PASS
+- **THEN** issues #6 to #13 remain open until their own criteria are accepted

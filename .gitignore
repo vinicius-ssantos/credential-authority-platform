@@ -13,3 +13,5 @@ secrets/
 target/
 build/
 node_modules/
+lab/.wheels/
+__pycache__/

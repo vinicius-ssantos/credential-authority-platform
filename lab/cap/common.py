@@ -1,0 +1,66 @@
+"""Shared helpers for the synthetic lab."""
+import http.client
+import json
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+MAX_BODY = 16 * 1024
+
+
+class Deny(Exception):
+    """A refusal with a stable reason code. Never carries secret material."""
+
+    def __init__(self, reason, status=403):
+        super().__init__(reason)
+        self.reason = reason
+        self.status = status
+
+
+def load_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+def request_json(method, url, body=None, headers=None, timeout=5):
+    """Return (status, parsed JSON). Transport failures raise OSError."""
+    data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, method=method, headers=headers or {})
+    try:
+        with _OPENER.open(request, timeout=timeout) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as error:
+        status, raw = error.code, error.read()
+    except http.client.HTTPException as error:
+        raise OSError("malformed response") from error
+    try:
+        return status, json.loads(raw) if raw else {}
+    except ValueError:
+        return status, {}
+
+
+class JsonHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # Default access logs could echo request lines; the audit log is the record.
+
+    def body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= length <= MAX_BODY:
+            raise Deny("payload_too_large", 413)
+        return self.rfile.read(length)
+
+    def reply(self, status, payload=None):
+        raw = b"" if payload is None else json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)

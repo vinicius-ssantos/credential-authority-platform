@@ -1,0 +1,55 @@
+# Synthetic lab: first executable slice
+
+A disposable, local run of the MVP path on synthetic data: verified workload identity, default-deny
+policy, GitHub App style issuance, typed read proxy, hash-chained audit, containment and a recovery
+drill. It is not a product, not production and not the acceptance of any milestone.
+
+## Run
+
+Requirements: Docker (Linux x86_64 containers), Python 3.13 with pip, and access to PyPI and
+ghcr.io for the first pull.
+
+```bash
+python3 -B lab/run.py --report lab-report.json
+```
+
+The driver builds the image, creates two internal networks and throwaway volumes, runs every
+scenario, removes everything it created and exits non-zero on any failed check. Nothing is published
+to the host and no real credential is read or needed. The report records the commit and whether the
+tree was dirty.
+
+## Parts
+
+| Container | Role | Networks |
+|---|---|---|
+| `client` | Synthetic workload holding its own identity key | ingress |
+| `broker` | Verifies identity and policy, calls custody and provider, keeps the token | ingress, backend |
+| `bao` | OpenBao 2.7.2 (digest pinned), non-dev, raft storage, transit signing key | backend |
+| `provider` | Emulator of the GitHub App endpoints used; **not GitHub** | backend |
+
+One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recovery (`cap/recovery.py`).
+
+## Flow
+
+1. The workload signs a short-lived EdDSA assertion bound to the request body and a task ID.
+2. The broker checks audit/state currency, signature, audience, lifetime, enrolled binding and containment.
+3. Policy allows only a listed operation on a listed repository for the delegated task, within budget.
+4. Intent is written to the audit log, OpenBao signs the App JWT and the provider issues a token for
+   exactly that repository and permission set.
+5. The broker verifies the returned scope, reads, revokes and confirms that the token no longer reads.
+   The caller receives the result, never a token.
+
+## Limits to read before trusting a green run
+
+- The provider is an emulator written from the sandbox plan. Behavior of real GitHub is NOT_TESTED.
+- All lab traffic is plain HTTP on internal Docker networks. TLS and mTLS are NOT_TESTED.
+- One person and one Docker daemon control every role, so no independence is demonstrated.
+- OpenBao restricts the broker token to one signing path; it cannot restrict what bytes are signed.
+  "Only App JWTs" is enforced by broker code.
+- The audit chain has no signature or external anchor. Rewriting or truncating after the last operator
+  checkpoint, together with a matching state file, goes undetected.
+- Unauthenticated requests can grow the audit log; there is no rate limit.
+- The single unseal share sits in a lab volume. That is a drill convenience, not custody.
+- Python was chosen for this lab; it does not decide the product stack in `docs/architecture.md`.
+
+The full list of untested items is `NOT_TESTED` in `run.py` and is copied into every report.
