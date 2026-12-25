@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.keywrap import aes_key_wrap_with_padding
 from .audit import AuditLog
 from .common import request_json
 from .issuer import LAB_CONFIG
+from .registry import digest, serialize
 from .state import State
 
 BAO = "http://bao:8200"
@@ -109,13 +110,16 @@ def enroll_identities():
         private, public = keypair()
         write(f"/vol/client/{name}.pem", private)
         write(f"/vol/client/{name}.pub", public)
-    write("/vol/registry/registry.json", json.dumps({"version": 1, "bindings": bindings}))
+    initial = {"version": 1, "bindings": bindings}
+    write("/vol/registry/registry.json", serialize(initial))
 
     private, public = keypair()
     write("/vol/adminkey/admin.pem", private)
     write("/vol/admin/admins.json", json.dumps({"admins": [
         {"issuer": ADMIN_ISSUER, "subject": "operator", "keys": [{"public_key": public, "not_after": None}]}]}))
     write("/vol/admin/audit.jsonl", "")
+    AuditLog("/vol/admin/audit.jsonl").append({"event": "registry_change", "admin": "enrollment", "jti": "-",
+                                              "version": 1, "digest": digest(initial)})
 
 
 def wait_for_bao():

@@ -163,7 +163,8 @@ class Lab:
             self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
         self.bootstrap("enroll-import" if self.pem else "enroll", stdin=self.pem)
         self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
-                 [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro")],
+                 [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
+                  ("admin", "ro")],
                  ["cap.broker"], extra=("--env", "BAO_URL=http://bao:8200",
                                         "--env", f"PROVIDER_URL={self.api_url}"))
         # The client only sleeps; scenarios are exec'd into it.
@@ -436,9 +437,28 @@ def identity_scenarios(lab):
     lab.administer(dict(rotate, public_key=original, overlap_seconds=0, expected_version=4))
     lab.check("rotation_back_allowed", allowed(lab.call()))
 
-    disable = {"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-b", "expected_version": 5}
+    change = {"action": "add_key", "issuer": "cap-lab-enrollment", "subject": "agent-b",
+              "public_key": lab.public_key("agent-a-next"), "overlap_seconds": 3600, "expected_version": 5}
+    raw = json.dumps(change)
+    token = lab.tool([("adminkey", "ro")], "cap.registry", "sign", "/vol/adminkey/admin.pem",
+                     "cap-lab-administration", "operator", raw).stdout.strip()
+    replies = [json.loads(line) for line in lab.tool(
+        [("registry", "rw"), ("admin", "rw")], "cap.registry_fixture", "race", token, raw).stdout.splitlines()]
+    lab.check("concurrent_admin_changes_apply_once", sum("version" in r for r in replies) == 1, replies)
+
+    disable = {"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-b", "expected_version": 6}
     lab.check("enabled_identity_reaches_policy", allowed(lab.call(task="task-beta", **{"as": "agent-b"})))
+    before_disable = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
     lab.administer(disable)
+    disabled = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
+    # Restored before the broker ever observed the disable.
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", before_disable)
+    reply = lab.call(task="task-beta", **{"as": "agent-b"})
+    lab.check("disable_cannot_be_undone_by_unseen_rollback", denied(reply, "registry_rollback"), reply)
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", disabled.replace('"enabled": false', '"enabled": true'))
+    reply = lab.call(task="task-beta", **{"as": "agent-b"})
+    lab.check("registry_edit_without_administrator_denied", denied(reply, "registry_uncommitted"), reply)
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", disabled)
     reply = lab.call(task="task-beta", **{"as": "agent-b"})
     lab.check("disabled_identity_denied_without_restart", denied(reply, "identity_disabled"), reply)
 

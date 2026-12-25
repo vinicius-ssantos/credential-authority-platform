@@ -1,4 +1,6 @@
 """Versioned identity registry, changed only by a separately authenticated administrator."""
+import fcntl
+import hashlib
 import json
 import os
 import re
@@ -31,9 +33,28 @@ def load(path=REGISTRY):
     return registry
 
 
+def serialize(registry):
+    return json.dumps(registry, sort_keys=True)
+
+
+def digest(registry):
+    return hashlib.sha256(serialize(registry).encode()).hexdigest()
+
+
+def require_committed(registry, audit_path=ADMIN_AUDIT):
+    """Only the registry the administrator last committed is usable, whatever a reader saw before."""
+    commits = [e for e in AuditLog(audit_path).entries() if e["event"] == "registry_change"]
+    if not commits:
+        raise Deny("registry_unavailable", 503)
+    if registry["version"] < commits[-1]["version"]:
+        raise Deny("registry_rollback", 503)
+    if (registry["version"], digest(registry)) != (commits[-1]["version"], commits[-1]["digest"]):
+        raise Deny("registry_uncommitted", 503)
+
+
 def write(registry, path=REGISTRY):
     temporary = Path(path + ".tmp")
-    temporary.write_text(json.dumps(registry), encoding="utf-8")
+    temporary.write_text(serialize(registry), encoding="utf-8")
     temporary.chmod(0o600)
     os.replace(temporary, path)
 
@@ -80,6 +101,13 @@ def apply_change(registry, change):
 
 def register(token, raw, registry_path=REGISTRY, admins_path=ADMINS, audit_path=ADMIN_AUDIT):
     """Authenticate the administrator, then apply one change."""
+    # Replay check, version check, audit append and replacement are one section across processes.
+    with open(audit_path + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _register(token, raw, registry_path, admins_path, audit_path)
+
+
+def _register(token, raw, registry_path, admins_path, audit_path):
     audit = AuditLog(audit_path)
     admins = load_json(admins_path)["admins"]
     admin, claims = identity.verify_assertion(token, raw, admins, AUDIENCE, TOKEN_TYPE)
@@ -90,7 +118,7 @@ def register(token, raw, registry_path=REGISTRY, admins_path=ADMINS, audit_path=
     # Intent is durable before the registry changes; a failed audit write changes nothing.
     audit.append({"event": "registry_change", "id": uuid.uuid4().hex, "admin": admin["subject"],
                   "jti": claims["jti"], "action": change["action"], "subject": change["subject"],
-                  "version": updated["version"]})
+                  "version": updated["version"], "digest": digest(updated)})
     write(updated, registry_path)
     return updated["version"]
 

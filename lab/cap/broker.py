@@ -40,6 +40,7 @@ class Broker:
             self.state.require_current()
             # Read on every request: a disable or rotation applies without a restart.
             current = registry.load(self.registry_path)
+            registry.require_committed(current)
             self.state.accept_registry(current["version"])
             binding, claims = identity.verify(token, raw, current, peer)
             principal = binding["subject"]
