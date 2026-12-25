@@ -18,7 +18,7 @@ IDS = sorted(int(k) for k in CONFIG["repositories"])
 REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
 TOKENS = {}
 FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok"}
-STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None}
+STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None, "revoke_attempts": 0}
 
 
 class Handler(JsonHandler):
@@ -101,6 +101,8 @@ class Handler(JsonHandler):
         permissions = request.get("permissions") or {"contents": "write", "metadata": "read"}
         if any(i not in installed for i in repositories):
             raise Deny("not_installed", 422)
+        if FAULTS["issue"] == "refused":
+            raise Deny("bad_credentials", 401)
         if FAULTS["issue"] == "excess":
             permissions = dict(permissions, contents="write")
         token = "ghs_synthetic_" + secrets.token_hex(20)
@@ -112,14 +114,28 @@ class Handler(JsonHandler):
             raise Deny("server_error", 500)
         if FAULTS["issue"] == "hang":
             time.sleep(10)
-        return self.reply(201, {
-            "token": token, "permissions": permissions,
-            "repositories": [{"id": i} for i in repositories],
-            "expires_at": datetime.fromtimestamp(expires, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")})
+        answer = {"token": token, "permissions": permissions,
+                  "repositories": [{"id": i} for i in repositories],
+                  "expires_at": datetime.fromtimestamp(expires, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        if FAULTS["issue"] == "omitted_scope":
+            del answer["permissions"], answer["repositories"]
+        if FAULTS["issue"] == "extra_repository":
+            answer["repositories"] = answer["repositories"] + [{"id": IDS[-1]}]
+        if FAULTS["issue"] == "long_lived":
+            answer["expires_at"] = "2099-01-01T00:00:00Z"
+        if FAULTS["issue"] == "no_expiry":
+            del answer["expires_at"]
+        if FAULTS["issue"] == "wrong_types":
+            answer.update(repositories=7, expires_at=None)
+        return self.reply(201, answer)
 
     def delete(self):
         self.grant()
+        STATS["revoke_attempts"] += 1
         if FAULTS["revoke"] == "fail":
+            raise Deny("unavailable", 503)
+        if FAULTS["revoke"] == "flaky":
+            FAULTS["revoke"] = "ok"  # Fails once.
             raise Deny("unavailable", 503)
         del TOKENS[self.bearer()]
         STATS["revoked"] += 1

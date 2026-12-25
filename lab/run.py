@@ -337,6 +337,8 @@ def scenarios(lab):
               and lab.stats()["issued"] == before + 1, (reply, recorded))
     lab.fault(issue="ok")
 
+    contract_scenarios(lab)
+
     # --- containment, custody seal, audit failure ---
     lab.recovery("contain", "agent-a")
     lab.check("contained_principal_denied", denied(lab.call(), "principal_contained"))
@@ -535,6 +537,39 @@ def custody_scenarios(lab):
             break
         time.sleep(0.5)
     lab.check("custody_returns_after_outage", allowed(reply), reply)
+
+
+def contract_scenarios(lab):
+    """What the provider may answer, and what the broker does about it."""
+    for fault in ("omitted_scope", "extra_repository", "long_lived", "no_expiry", "wrong_types"):
+        lab.fault(issue=fault)
+        reply = lab.call()
+        stats = lab.stats()
+        lab.check(f"contract_{fault}_refused_and_revoked",
+                  denied(reply, "provider_scope_mismatch") and reply["status"] == 502
+                  and lab.py("broker", "import sqlite3;c=sqlite3.connect('/vol/state/state.sqlite');"
+                             "print(c.execute('select state from grants where id=?',"
+                             f"('{reply['body'].get('correlation_id')}',)).fetchone()[0])",
+                             check=False) == "revoked_confirmed", (reply, stats["issued"], stats["revoked"]))
+    lab.fault(issue="refused")
+    before = lab.stats()
+    reply = lab.call()
+    after = lab.stats()
+    lab.check("contract_refused_issuance_has_no_fallback_credential",
+              denied(reply, "provider_refused") and after["issued"] == before["issued"]
+              and after["revoke_attempts"] == before["revoke_attempts"], reply)
+    lab.fault(issue="ok", revoke="flaky")
+    before = lab.stats()["revoke_attempts"]
+    reply = lab.call()
+    lab.check("contract_transient_revocation_failure_retried",
+              allowed(reply) and lab.stats()["revoke_attempts"] == before + 2, reply)
+    lab.fault(revoke="fail")
+    before = lab.stats()["revoke_attempts"]
+    reply = lab.call()
+    lab.check("contract_revocation_retries_are_bounded",
+              reply["body"].get("grant_state") == "revocation_unconfirmed"
+              and lab.stats()["revoke_attempts"] == before + 3, reply)
+    lab.fault(revoke="ok")
 
 
 def policy_scenarios(lab):
