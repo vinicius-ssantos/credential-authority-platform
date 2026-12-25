@@ -1,5 +1,6 @@
 """One-shot lab enrollment: synthetic identities, custody key and least-privilege signer token."""
 import base64
+import datetime
 import json
 import os
 import secrets
@@ -7,18 +8,21 @@ import sys
 import time
 from pathlib import Path
 
+from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap_with_padding
 
 from .audit import AuditLog
 from .common import request_json
 from .issuer import LAB_CONFIG
+from .registry import digest, serialize
 from .state import State
 
 BAO = "http://bao:8200"
 ISSUER = "cap-lab-enrollment"
+ADMIN_ISSUER = "cap-lab-administration"
 SIGNER_POLICY = 'path "transit/sign/cap-app/sha2-256" { capabilities = ["update"] }\n'
 
 
@@ -40,6 +44,82 @@ def keypair():
 def write(path, data):
     Path(path).write_bytes(data.encode() if isinstance(data, str) else data)
     Path(path).chmod(0o600)
+
+
+def certificate_authority():
+    """A throwaway lab CA. Its private key exists only inside the enrollment process."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "cap-lab-ca")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    def build(subject, public_key, extensions):
+        builder = (x509.CertificateBuilder().subject_name(subject).issuer_name(name).public_key(public_key)
+                   .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=1))
+                   .not_valid_after(now + datetime.timedelta(hours=2))
+                   .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), False)
+                   .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), False))
+        for extension, critical in extensions:
+            builder = builder.add_extension(extension, critical)
+        return builder.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
+
+    def usage(sign_certificates):
+        return x509.KeyUsage(True, False, False, False, False, sign_certificates, sign_certificates, False, False)
+
+    authority = build(name, key.public_key(), [(x509.BasicConstraints(ca=True, path_length=0), True),
+                                               (usage(True), True)])
+
+    def issue(common_name, alternative, purpose):
+        leaf = ec.generate_private_key(ec.SECP256R1())
+        certificate = build(x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, common_name)]),
+                            leaf.public_key(), [
+            (x509.BasicConstraints(ca=False, path_length=None), True), (usage(False), True),
+            (x509.ExtendedKeyUsage([purpose]), False), (x509.SubjectAlternativeName([alternative]), False)])
+        return certificate, leaf.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                               serialization.NoEncryption())
+
+    return authority, issue
+
+
+def enroll_identities():
+    authority, issue = certificate_authority()
+    write("/vol/registry/ca.crt", authority)
+    write("/vol/client/ca.crt", authority)
+    certificate, key = issue("broker", x509.DNSName("broker"), x509.ExtendedKeyUsageOID.SERVER_AUTH)
+    write("/vol/broker/tls.crt", certificate)
+    write("/vol/broker/tls.key", key)
+
+    def client_certificate(file, san, issuer=issue):
+        certificate, key = issuer(file, x509.UniformResourceIdentifier(san), x509.ExtendedKeyUsageOID.CLIENT_AUTH)
+        write(f"/vol/client/{file}.crt", certificate)
+        write(f"/vol/client/{file}.tls-key", key)
+
+    bindings = []
+    for subject, project, environment in (("agent-a", "alpha", "lab"), ("agent-b", "beta", "lab"),
+                                          ("agent-s", "alpha", "staging")):
+        private, public = keypair()
+        write(f"/vol/client/{subject}.pem", private)
+        san = f"spiffe://cap-lab/{project}/{environment}/{subject}"
+        client_certificate(subject, san)
+        bindings.append({"issuer": ISSUER, "subject": subject, "project": project, "environment": environment,
+                         "san": san, "keys": [{"public_key": public, "not_after": None}], "enabled": True})
+    # Never enrolled: a key, a certificate from the trusted CA and one from an untrusted CA.
+    write("/vol/client/rogue.pem", keypair()[0])
+    client_certificate("rogue", "spiffe://cap-lab/alpha/lab/rogue")
+    client_certificate("untrusted", "spiffe://cap-lab/alpha/lab/agent-a", certificate_authority()[1])
+    for name in ("agent-a-next", "agent-new"):
+        private, public = keypair()
+        write(f"/vol/client/{name}.pem", private)
+        write(f"/vol/client/{name}.pub", public)
+    initial = {"version": 1, "bindings": bindings}
+    write("/vol/registry/registry.json", serialize(initial))
+
+    private, public = keypair()
+    write("/vol/adminkey/admin.pem", private)
+    write("/vol/admin/admins.json", json.dumps({"admins": [
+        {"issuer": ADMIN_ISSUER, "subject": "operator", "keys": [{"public_key": public, "not_after": None}]}]}))
+    write("/vol/admin/audit.jsonl", "")
+    AuditLog("/vol/admin/audit.jsonl").append({"event": "registry_change", "admin": "enrollment", "jti": "-",
+                                              "version": 1, "digest": digest(initial), "registry": initial})
 
 
 def wait_for_bao():
@@ -106,18 +186,11 @@ def enroll(pem=None):
     bao("POST", "auth/token/revoke-self", token=root)
     bao("GET", "transit/keys/cap-app", token=root, expect=(403,))  # No usable root token remains.
 
-    bindings = []
-    for subject, project in (("agent-a", "alpha"), ("agent-b", "beta")):
-        private, public = keypair()
-        write(f"/vol/client/{subject}.pem", private)
-        bindings.append({"issuer": ISSUER, "subject": subject, "project": project,
-                         "environment": "lab", "public_key": public, "enabled": True})
-    write("/vol/client/rogue.pem", keypair()[0])  # Never enrolled.
-    write("/vol/registry/registry.json", json.dumps({"bindings": bindings}))
+    enroll_identities()
     now = int(time.time())
 
     def task(name, operations, expires=3600, budget=1000, principal="agent-a"):
-        return {"id": name, "principal": principal, "project": "alpha" if principal == "agent-a" else "beta",
+        return {"id": name, "principal": principal, "project": "beta" if principal == "agent-b" else "alpha",
                 "environment": "lab", "operations": operations, "repository_ids": [positive],
                 "expires_at": now + expires, "max_operations": budget}
 
@@ -125,7 +198,8 @@ def enroll(pem=None):
     write("/vol/registry/policy.json", json.dumps({"version": "lab-1", "tasks": [
         task("task-read", everything), task("task-metadata", ["repo.read_metadata"]),
         task("task-expired", everything, expires=-60), task("task-budget", everything, budget=1),
-        task("task-beta", everything, principal="agent-b")]}))
+        task("task-beta", everything, principal="agent-b"),
+        task("task-new", everything, principal="agent-new")]}))
     write("/vol/control/containment.json", json.dumps({"disabled_principals": []}))
     write("/vol/control/checkpoint", "0 -")
     write("/vol/audit/audit.jsonl", "")

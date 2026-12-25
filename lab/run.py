@@ -11,14 +11,15 @@ from pathlib import Path
 LAB = Path(__file__).resolve().parent
 BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
              "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
-VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control", "bao")
+VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control",
+           "admin", "adminkey", "bao")
 NOT_TESTED = [
     "Live GitHub App issuance, expiry and revocation (the provider is an emulator)",
-    "TLS or mTLS on any lab connection; sender-constrained assertions",
-    "OIDC federation or a JWKS identity provider; a distinct authenticated admin identity",
+    "TLS to custody and to the emulator; certificate revocation and rotation; an external PKI",
+    "OIDC federation or a JWKS identity provider; clock failure",
     "Independence of operator, recovery, evidence and host (one operator, one Docker daemon)",
-    "Custody backup/restore, split unseal shares, key rotation or protected key import",
-    "Provider token expiry by elapsed time; identity key rotation",
+    "Custody backup/restore, split unseal shares, custody key rotation",
+    "Provider token expiry by elapsed time",
     "Independent human review, dedicated security review and production qualification",
 ]
 
@@ -85,6 +86,24 @@ class Lab:
         self.outputs.append(result.stdout + result.stderr)
         return result.returncode, json.loads(result.stdout or "{}")
 
+    def tool(self, mounts, *command):
+        """One-shot container with exactly the listed volumes."""
+        return self.run("tool", ["backend"], mounts, list(command), detach=False)
+
+    def administer(self, change, key="/vol/adminkey/admin.pem", subject="operator", token=None):
+        """Sign with the administrator's key in one container, apply in another that never sees it."""
+        raw = json.dumps(change)
+        if token is None:
+            holder = "adminkey" if key.startswith("/vol/adminkey/") else "client"
+            signed = self.tool([(holder, "ro")], "cap.registry", "sign", key, "cap-lab-administration", subject, raw)
+            token = signed.stdout.strip()
+        result = self.tool([("registry", "rw"), ("admin", "rw")], "cap.registry", "apply", token, raw)
+        self.outputs.append(result.stdout + result.stderr)
+        return json.loads(result.stdout or "{}"), token
+
+    def public_key(self, name):
+        return self.py("client", f"print(open('/vol/client/{name}.pub').read())") + "\n"
+
     def call(self, path="README.md", task="task-read", operation="repo.read_content",
              repository=1001, request=None, **spec):
         if request is None:
@@ -144,7 +163,8 @@ class Lab:
             self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
         self.bootstrap("enroll-import" if self.pem else "enroll", stdin=self.pem)
         self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
-                 [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro")],
+                 [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
+                  ("admin", "ro")],
                  ["cap.broker"], extra=("--env", "BAO_URL=http://bao:8200",
                                         "--env", f"PROVIDER_URL={self.api_url}"))
         # The client only sleeps; scenarios are exec'd into it.
@@ -159,7 +179,7 @@ class Lab:
         self.wait_port("client", "broker", 8080)
 
     def down(self):
-        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery", "probe"):
+        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery", "probe", "tool"):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in VOLUMES:
             docker("volume", "rm", "--force", self.name(volume), check=False)
@@ -230,6 +250,8 @@ def scenarios(lab):
               sum(allowed(r) for r in replies) == 1
               and sum(denied(r, "replayed_assertion") for r in replies) == 7
               and lab.stats()["issued"] == before + 1, replies)
+
+    identity_scenarios(lab)
 
     # --- network and custody boundaries ---
     probe = ("import socket\ntry:\n socket.create_connection(('{}',{}),2);print('open')\n"
@@ -363,6 +385,117 @@ def scenarios(lab):
     lab.check("scan_corpus_is_not_empty", "accepted" in corpus and len(lab.tokens) == total >= 3, len(corpus))
     leaked = sum(value in corpus for value in secrets)
     lab.check("no_issued_token_or_custody_token_in_outputs", not leaked and "PRIVATE KEY" not in corpus and "eyJ" not in corpus, leaked)
+
+
+def identity_scenarios(lab):
+    before = lab.stats()["issued"]
+    cases = {
+        "mtls_no_client_certificate_refused": (lab.call(cert=None), "tls_refused"),
+        "mtls_untrusted_authority_refused": (lab.call(cert="untrusted"), "tls_refused"),
+        "mtls_stolen_assertion_wrong_certificate": (lab.call(cert="agent-b", bound_to="agent-a"),
+                                                    "sender_binding_mismatch"),
+        "mtls_certificate_of_another_identity": (lab.call(cert="agent-b"), "certificate_identity_mismatch"),
+        "mtls_forwarded_certificate_header_ignored": (lab.call(
+            cert="rogue", bound_to="agent-a", headers={"X-Client-Cert": "agent-a"}), "sender_binding_mismatch"),
+        "identity_cross_environment": (lab.call(**{"as": "agent-s"}), "task_not_delegated"),
+        "identity_not_enrolled_yet": (lab.call(task="task-new", key="agent-new", claims={"sub": "agent-new"}),
+                                      "unknown_identity"),
+    }
+    for label, (reply, reason) in cases.items():
+        ok = reply["body"].get("reason") == reason and reply["status"] != 200
+        lab.check(label, ok, reply)
+    lab.check("identity_denials_never_reached_provider", lab.stats()["issued"] == before)
+
+    enroll = {"action": "enroll", "issuer": "cap-lab-enrollment", "subject": "agent-new", "project": "alpha",
+              "environment": "lab", "public_key": lab.public_key("agent-new"), "expected_version": 1}
+    reply, _ = lab.administer(enroll, key="/vol/client/agent-a.pem", subject="operator")
+    lab.check("admin_workload_key_cannot_enroll", reply == {"refused": "bad_signature"}, reply)
+    reply, _ = lab.administer(enroll, key="/vol/client/agent-new.pem", subject="agent-new")
+    lab.check("admin_self_enrollment_refused", reply == {"refused": "unknown_identity"}, reply)
+    reply, token = lab.administer(enroll)
+    lab.check("admin_enrolls_new_identity", reply == {"version": 2}, reply)
+    reply, _ = lab.administer(enroll, token=token)
+    lab.check("admin_assertion_replay_refused", reply == {"refused": "replayed_assertion"}, reply)
+    reply, _ = lab.administer(enroll)
+    lab.check("admin_stale_version_refused", reply == {"refused": "stale_version"}, reply)
+    # The new identity has no certificate yet, so enrollment alone grants nothing.
+    reply = lab.call(task="task-new", key="agent-new", claims={"sub": "agent-new"})
+    lab.check("enrollment_without_certificate_denied", denied(reply, "certificate_identity_mismatch"), reply)
+    saved = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
+
+    rotate = {"action": "add_key", "issuer": "cap-lab-enrollment", "subject": "agent-a",
+              "public_key": lab.public_key("agent-a-next"), "overlap_seconds": 3600, "expected_version": 2}
+    truncated = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2Vw\n-----END PUBLIC KEY-----\n"
+    other_type = lab.py("client", "from cryptography.hazmat.primitives.asymmetric import ec;"
+                        "from cryptography.hazmat.primitives import serialization as s;"
+                        "print(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes("
+                        "s.Encoding.PEM,s.PublicFormat.SubjectPublicKeyInfo).decode())") + "\n"
+    for label, public in (("truncated", truncated), ("wrong_type", other_type)):
+        reply, _ = lab.administer(dict(rotate, public_key=public, overlap_seconds=0))
+        lab.check(f"rotation_{label}_key_refused_and_old_key_kept",
+                  reply == {"refused": "invalid_change"} and allowed(lab.call()), reply)
+    reply, _ = lab.administer(rotate)
+    lab.check("rotation_overlap_accepts_old_and_new",
+              reply == {"version": 3} and allowed(lab.call()) and allowed(lab.call(key="agent-a-next")), reply)
+    lab.administer(dict(rotate, public_key=lab.public_key("agent-new"), overlap_seconds=0, expected_version=3))
+    lab.check("rotation_retired_keys_denied",
+              denied(lab.call(), "bad_signature") and denied(lab.call(key="agent-a-next"), "bad_signature"))
+    lab.check("rotation_newest_key_allowed", allowed(lab.call(key="agent-new")))
+    # Restore agent-a's original key so later scenarios use it.
+    original = json.loads(saved)["bindings"][0]["keys"][0]["public_key"]
+    lab.administer(dict(rotate, public_key=original, overlap_seconds=0, expected_version=4))
+    lab.check("rotation_back_allowed", allowed(lab.call()))
+
+    change = {"action": "add_key", "issuer": "cap-lab-enrollment", "subject": "agent-b",
+              "public_key": lab.public_key("agent-a-next"), "overlap_seconds": 3600, "expected_version": 5}
+    raw = json.dumps(change)
+    token = lab.tool([("adminkey", "ro")], "cap.registry", "sign", "/vol/adminkey/admin.pem",
+                     "cap-lab-administration", "operator", raw).stdout.strip()
+    replies = [json.loads(line) for line in lab.tool(
+        [("registry", "rw"), ("admin", "rw")], "cap.registry_fixture", "race", token, raw).stdout.splitlines()]
+    lab.check("concurrent_admin_changes_apply_once", sum("version" in r for r in replies) == 1, replies)
+
+    disable = {"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-b", "expected_version": 6}
+    lab.check("enabled_identity_reaches_policy", allowed(lab.call(task="task-beta", **{"as": "agent-b"})))
+    # A rolled back registry must not become authoritative through a later administrator change.
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", saved)
+    reply, _ = lab.administer({"action": "disable", "issuer": "cap-lab-enrollment", "subject": "agent-s",
+                               "expected_version": 2})
+    lab.check("admin_refuses_to_build_on_rolled_back_registry", reply == {"refused": "registry_rollback"}, reply)
+    repaired = lab.tool([("registry", "rw"), ("admin", "rw")], "cap.registry", "recommit").stdout
+    lab.check("recommit_restores_committed_registry",
+              json.loads(repaired or "{}") == {"version": 6} and allowed(lab.call()), repaired)
+
+    before_disable = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
+    lab.administer(disable)
+    disabled = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
+    # Restored before the broker ever observed the disable.
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", before_disable)
+    reply = lab.call(task="task-beta", **{"as": "agent-b"})
+    lab.check("disable_cannot_be_undone_by_unseen_rollback", denied(reply, "registry_rollback"), reply)
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", disabled.replace('"enabled": false', '"enabled": true'))
+    reply = lab.call(task="task-beta", **{"as": "agent-b"})
+    lab.check("registry_edit_without_administrator_denied", denied(reply, "registry_uncommitted"), reply)
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", disabled)
+    reply = lab.call(task="task-beta", **{"as": "agent-b"})
+    lab.check("disabled_identity_denied_without_restart", denied(reply, "identity_disabled"), reply)
+
+    current = lab.tool([("registry", "ro")], "cap.registry_fixture", "read").stdout
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", saved)
+    lab.check("registry_rollback_denied", denied(lab.call(), "registry_rollback"))
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", "{")
+    lab.check("registry_corrupt_denied", denied(lab.call(), "registry_unavailable"))
+    lab.tool([("registry", "rw")], "cap.registry_fixture", "write", current)
+    lab.check("registry_restored_serves", allowed(lab.call()))
+
+    docker("restart", lab.name("broker"))
+    lab.wait_port("client", "broker", 8080)
+    used = {"jti": "replay-across-restart-0001"}
+    first = lab.call(claims=used)
+    docker("restart", lab.name("broker"))
+    lab.wait_port("client", "broker", 8080)
+    lab.check("replay_state_survives_restart",
+              allowed(first) and denied(lab.call(claims=used), "replayed_assertion"), first)
 
 
 def revision():

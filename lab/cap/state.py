@@ -20,6 +20,9 @@ def apply(db, entry):
     elif entry["event"] == "grant":
         db.execute("INSERT INTO grants VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
                    (entry["grant_id"], entry["principal"], entry["task"], entry["repository_id"], entry["state"]))
+    elif entry["event"] == "registry":
+        db.execute("INSERT INTO meta VALUES ('registry_version',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                   (entry["version"],))
     db.execute("INSERT INTO meta VALUES ('last_seq',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                (entry["seq"],))
 
@@ -72,6 +75,17 @@ class State:
             except sqlite3.Error:
                 # The log is now ahead of the projection: every later request quarantines.
                 raise Deny("state_unavailable", 503) from None
+
+    def accept_registry(self, version):
+        """The registry only moves forward, across restarts and reconciliation."""
+        with self.lock:
+            self.require_current()
+            with closing(self.connect()) as db:
+                row = db.execute("SELECT value FROM meta WHERE key='registry_version'").fetchone()
+            if row and version < row[0]:
+                raise Deny("registry_rollback", 503)
+            if not row or version > row[0]:
+                self.record({"event": "registry", "version": version})
 
     def used(self, task):
         with closing(self.connect()) as db:
