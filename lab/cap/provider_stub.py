@@ -18,7 +18,7 @@ IDS = sorted(int(k) for k in CONFIG["repositories"])
 REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
 TOKENS = {}
 FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok"}
-STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None, "revoke_attempts": 0}
+STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None, "revoke_attempts": 0, "sink_hits": 0}
 
 
 class Handler(JsonHandler):
@@ -52,11 +52,22 @@ class Handler(JsonHandler):
     def get(self):
         if self.path == "/_lab/stats":
             return self.reply(200, STATS)
+        if self.path == "/_lab/sink":
+            STATS["sink_hits"] += 1
+            return self.reply(200, {})
         parts = self.path.strip("/").split("/", 4)
         grant = self.grant()
         repository = self.repository(parts, grant)
         if FAULTS["read"] == "forbidden":
             raise Deny("forbidden", 403)
+        if FAULTS["read"] == "redirect":
+            self.send_response(302)
+            self.send_header("Location", "/_lab/sink")
+            self.send_header("Content-Length", "0")
+            return self.end_headers()
+        if FAULTS["read"] == "huge":
+            return self.reply(200, {"type": "file", "encoding": "base64", "sha": "0" * 40,
+                                    "content": "A" * (2 * 1024 * 1024)})
         if len(parts) == 3:
             return self.reply(200, {"id": repository, "name": parts[2], "private": True})
         if grant["permissions"].get("contents") != "read" or parts[3:] != ["contents", "README.md"]:

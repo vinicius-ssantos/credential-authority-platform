@@ -16,7 +16,7 @@ from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
 
 def main(spec):
     who = spec.get("as", "agent-a")
-    body = json.dumps(spec["request"]).encode()
+    body = spec["raw"].encode() if "raw" in spec else json.dumps(spec["request"]).encode()
     now = int(time.time())
     claims = {"iss": "cap-lab-enrollment", "sub": who, "aud": AUDIENCE, "iat": now, "exp": now + 60,
               "jti": secrets.token_hex(16), "task": spec.get("task", "task-read"),
@@ -38,7 +38,8 @@ def main(spec):
     def call(_):
         headers = dict(spec.get("headers", {}), Authorization="Bearer " + token)
         try:
-            status, response = request_json("POST", "https://broker:8080/v1/operations", json.dumps(sent).encode(),
+            payload = body if "raw" in spec else json.dumps(sent).encode()
+            status, response = request_json("POST", "https://broker:8080/v1/operations", payload,
                                             headers, timeout=30, context=context)
         except OSError:
             status, response = 0, {"reason": "tls_refused"}

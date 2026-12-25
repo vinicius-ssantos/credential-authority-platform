@@ -13,6 +13,7 @@ from . import custody, identity, policy, registry
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json
 from .issuer import Provider, Signer, typed_result
+from .limiter import Limiter
 from .state import State
 
 MAX_TOKEN_SECONDS = 3600
@@ -20,6 +21,16 @@ PROVIDER_CLOCK_SKEW = 60  # The provider computes expiry with its own clock.
 # Answers that establish the provider rejected the request before creating anything.
 DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 REVOKE_ATTEMPTS = 3
+DEFAULT_REQUESTS_PER_MINUTE = 600
+
+
+def expiry_bound(issued, assumed):
+    """Latest moment the token could work, or None when the provider stated nothing usable."""
+    try:
+        stated = datetime.fromisoformat(issued["expires_at"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
+    return max(assumed, int(stated) + PROVIDER_CLOCK_SKEW)
 
 
 def scope_matches(issued, permissions, repository_id):
@@ -38,6 +49,16 @@ class Broker:
         self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
+        self.limiter = Limiter()
+
+    def rate_limit(self):
+        try:
+            limit = load_json(self.containment_path).get("requests_per_minute", DEFAULT_REQUESTS_PER_MINUTE)
+            if type(limit) is not int or limit < 0:
+                raise ValueError
+        except (OSError, ValueError, AttributeError):
+            raise Deny("containment_unavailable", 503) from None
+        return limit
 
     def contained(self, principal):
         try:
@@ -49,6 +70,12 @@ class Broker:
         correlation = uuid.uuid4().hex
         principal = None
         try:
+            # Before any state or audit work, so a flood costs one record per window, not one each.
+            admitted, first = self.limiter.admit(identity.thumbprint(peer), self.rate_limit(), time.monotonic())
+            if not admitted and not first:
+                return 429, {"decision": "deny", "reason": "rate_limited", "correlation_id": correlation}
+            if not admitted:
+                raise Deny("rate_limited", 429)
             self.state.require_current()
             # Read on every request: a disable or rotation applies without a restart.
             current = registry.load(self.registry_path)
@@ -62,7 +89,7 @@ class Broker:
             if self.contained(principal):
                 raise Deny("principal_contained")
             try:
-                request = json.loads(raw)
+                request = json.loads(raw, object_pairs_hook=policy.unique_object)
             except ValueError:
                 raise Deny("invalid_request", 400) from None
             # Replay check, budget check and consumption are one critical section.
@@ -91,11 +118,12 @@ class Broker:
         grant = {"event": "grant", "grant_id": correlation, "principal": principal, "task": task,
                  "repository_id": request["repository_id"]}
 
-        def mark(state):
-            self.state.record(dict(grant, state=state))
+        def mark(state, **extra):
+            self.state.record(dict(grant, state=state, **extra))
 
         app_jwt = self.signer.app_jwt()
-        mark("requested")  # Durable intent before any provider side effect.
+        assumed = int(time.time()) + MAX_TOKEN_SECONDS + PROVIDER_CLOCK_SKEW
+        mark("requested", not_after=assumed)  # Durable intent before any provider side effect.
         try:
             status, issued = self.provider.issue(app_jwt, request["repository_id"], permissions)
         except OSError:
@@ -111,7 +139,7 @@ class Broker:
             raise Deny("issuance_outcome_unknown", 502)
         result, problem, revocation = None, None, None
         try:
-            mark("issued")
+            mark("issued", not_after=expiry_bound(issued, assumed))
             if not scope_matches(issued, permissions, request["repository_id"]):
                 raise Deny("provider_scope_mismatch", 502)
             # Containment is re-read at execution time, not only at admission.
