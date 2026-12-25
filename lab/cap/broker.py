@@ -19,6 +19,18 @@ MAX_TOKEN_SECONDS = 3600
 PROVIDER_CLOCK_SKEW = 60  # The provider computes expiry with its own clock.
 # Answers that establish the provider rejected the request before creating anything.
 DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
+REVOKE_ATTEMPTS = 3
+
+
+def scope_matches(issued, permissions, repository_id):
+    """A reply that omits, widens or garbles its scope or lifetime is a mismatch."""
+    try:
+        expires = datetime.fromisoformat(issued["expires_at"].replace("Z", "+00:00"))
+        return (issued["permissions"] == permissions
+                and [r["id"] for r in issued["repositories"]] == [repository_id]
+                and expires.timestamp() - time.time() <= MAX_TOKEN_SECONDS + PROVIDER_CLOCK_SKEW)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
 
 
 class Broker:
@@ -100,10 +112,7 @@ class Broker:
         result, problem, revocation = None, None, None
         try:
             mark("issued")
-            expires = datetime.fromisoformat(issued["expires_at"].replace("Z", "+00:00")).timestamp()
-            if (issued.get("permissions") != permissions
-                    or [r["id"] for r in issued.get("repositories", [])] != [request["repository_id"]]
-                    or expires - time.time() > MAX_TOKEN_SECONDS + PROVIDER_CLOCK_SKEW):
+            if not scope_matches(issued, permissions, request["repository_id"]):
                 raise Deny("provider_scope_mismatch", 502)
             # Containment is re-read at execution time, not only at admission.
             if self.contained(principal):
@@ -124,11 +133,22 @@ class Broker:
         return {"decision": "allow", "correlation_id": correlation, "result": result, "grant_state": revocation}
 
     def revoke(self, token, request):
-        """Confirmed only with provider acknowledgement and a denied follow-up read."""
+        """Confirmed only with provider acknowledgement and a denied follow-up read.
+
+        Revocation is idempotent, so a transport or server failure is retried. Issuance never is.
+        """
+        for attempt in range(REVOKE_ATTEMPTS):
+            try:
+                status, _ = self.provider.revoke(token)
+            except OSError:
+                status = None
+            if status is not None and status < 500:
+                break
+            if attempt + 1 < REVOKE_ATTEMPTS:
+                time.sleep(0.2 * 2 ** attempt)
+        if status != 204:
+            return "revocation_unconfirmed"
         try:
-            status, _ = self.provider.revoke(token)
-            if status != 204:
-                return "revocation_unconfirmed"
             status, _ = self.provider.read(token, request)
         except OSError:
             return "revocation_unconfirmed"
