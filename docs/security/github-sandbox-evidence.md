@@ -10,7 +10,7 @@ Live run of `lab/sandbox.py` against a private sandbox GitHub App. Result: PASS,
   machine. It passed the key file path and read the console output and the report; it did not open the key.
 
 **Deviation:** the `prepare-github-sandbox-run` requirement says a live run is started by the owner, and its
-design says no agent use. This run does not satisfy that requirement, so task 2.1 stays unchecked.
+design says no agent use. The runs did not satisfy the requirement as it stood then.
 
 ## Results by test ID
 
@@ -39,4 +39,5 @@ configured permissions were not inspected; the run shows only the behavior above
 | `9aad3d6` | Agent, at the owner's request | PASS 14/14 |
 
 The bounded confirmation read added after the failure was not triggered in the passing run (no diagnostic
-line), so a provider propagation delay remains a hypothesis. Task 2.1 still needs a run started by the owner.
+line), so a provider propagation delay remains a hypothesis. On 2026-12-25 the owner asked for the requirement to allow a run started by an agent at their request. It takes
+effect only when the owner merges that change, and it then accepts the last run above for task 2.1.

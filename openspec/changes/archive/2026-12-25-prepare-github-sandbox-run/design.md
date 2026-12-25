@@ -7,6 +7,7 @@ Goals: protected key import, explicit scope, typed result, negative probes, reda
 Non-goals: see the proposal.
 
 ## Decisions
+- The owner may ask an agent to start a sandbox run (owner decision, 2026-12-25). Sandbox only.
 - One-shot run: the lab, custody and imported key exist only for the duration of the command.
 - The PEM travels over stdin to the enrollment container, is wrapped for OpenBao transit import
   (RSA-OAEP and AES-KWP from `cryptography`) and is never written to a volume by this code.
@@ -16,7 +17,7 @@ Non-goals: see the proposal.
 ## Threat model and trust boundaries
 | Threat | Control | Not covered |
 |---|---|---|
-| Key disclosure | Stdin only, non-exportable custody, output scan, no CI or agent use | Owner machine, host administrator, container memory, the downloaded PEM |
+| Key disclosure | Stdin only, non-exportable custody, output scan, no CI; an agent only on the owner's request | Owner machine, host administrator, container memory, the downloaded PEM; an agent with file access to that machine is stopped by conduct, not by a technical control |
 | Excess scope | App granted contents read only; explicit repository and permission; response verified | App configured with more by mistake: write probe detects only contents write |
 | Credential in provider response | Typed result fields only | Sensitive data inside file content |
 | Token outlives the run | Revoke and confirm per operation | Unknown outcomes expire at the provider within an hour |
