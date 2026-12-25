@@ -56,6 +56,26 @@ Targets are provisional engineering hypotheses, not promised production SLOs. Us
 
 M2-03 qualification uses the scoped non-dev lab after #6/#7/#8; real provider-specific REC-03/04/09 evidence depends on M4/M5 capabilities and must remain explicitly NOT RUN or unconfirmed until exercised. No affected provider scope is enabled solely by M2 laboratory completion. M15 gates production. See cap-threat-model permanent spec and ADR 0007.
 
+## Synthetic drill (stage 1)
+
+Run by `python3 -B lab/run.py`. One operator, one Docker daemon, provider emulator: nothing here is
+independent recovery or provider containment.
+
+| ID | Lab result |
+|---|---|
+| REC-01 | Key replacement and restore verification run with the broker stopped. Gateway is not part of the lab. |
+| REC-02 | Contained principal denied. |
+| REC-03 | Emulator only: retired key refused, replacement accepted. Real provider NOT_TESTED. |
+| REC-04 | NOT_TESTED: outstanding provider grants after a compromise. |
+| REC-05 | Restore into an isolated node; a pre-incident key is identified and refused. |
+| REC-06 | Missing, unreadable or shortened ledger refuses. |
+| REC-07 | Shortened ledger detected by its checkpoint; rolling both back together is NOT detected. |
+| REC-08 | Broker cannot reach the restored node or the ledger. Separate recovery identities: NOT_TESTED. |
+| REC-09 | Ambiguous issuance recorded `unknown` (issuance scenarios). Unavailable recovery provider: NOT_TESTED. |
+| REC-10 | Broker cannot release its own containment. Wrong project or environment recovery: NOT_TESTED. |
+| REC-11 | Recovery, backup, incident tokens and unseal share absent from outputs. |
+| REC-12 | One local sample: containment 0.7 s, restore verification 19.2 s. Metadata RPO not measured; the audit log has no backup. |
+
 ## Offline rollback experiment
 
 The test-only module tests/test_recovery_fixture.py creates disposable SQLite metadata fixtures, uses the actual SQLite backup API, commits later fixture revocations, then restores the older snapshot into a different quarantine file. A fixed-fixture read-only comparison detects revoked grants, invalidated issuers, disabled identities and consumed assertions; it refuses absent/corrupt/incomplete/unknown, stale or conflicting records and wrong scope. Its positive result is FIXTURE_RECONCILED_ONLY, never permission to activate a restored service. Both files and the hardcoded minimum checkpoint are controlled by the same test identity: the experiment cannot establish independent freshness, provider revocation, signature validity, physical isolation or real RTO/RPO. All REC-01 through REC-12 operational cases remain NOT RUN. No production databases, backups, keys or services are touched.

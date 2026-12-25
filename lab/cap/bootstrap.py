@@ -34,6 +34,11 @@ SIGNER_POLICY = '''path "transit/sign/cap-app/sha2-256" {
 }
 '''
 BACKUP_POLICY = 'path "sys/storage/raft/snapshot" { capabilities = ["read"] }\n'
+# Recovery authority: rotate and retire this key; it can neither sign nor export.
+INCIDENT_POLICY = '''path "transit/keys/cap-app" { capabilities = ["read"] }
+path "transit/keys/cap-app/rotate" { capabilities = ["update"] }
+path "transit/keys/cap-app/config" { capabilities = ["update"] }
+'''
 
 
 def bao(method, path, body=None, token=None, expect=(200, 204)):
@@ -189,6 +194,8 @@ def enroll(pem=None):
         raise SystemExit("bootstrap: imported key does not match the supplied key")
     write("/vol/registry/provider.json", json.dumps(config))
     write("/vol/provider/app-public.pem", key)
+    write(custody.LEDGER, "")
+    custody.note({"event": "key_baseline", "public_key": key})
     bao("PUT", "sys/policies/acl/cap-signer", {"policy": SIGNER_POLICY}, root)
     signer = bao("POST", "auth/token/create-orphan",
                  {"policies": ["cap-signer"], "no_default_policy": True, "ttl": "1h", "renewable": False},
@@ -199,6 +206,10 @@ def enroll(pem=None):
     bao("PUT", "sys/policies/acl/cap-backup", {"policy": BACKUP_POLICY}, root)
     write("/vol/operator/backup-token", bao("POST", "auth/token/create-orphan",
           {"policies": ["cap-backup"], "no_default_policy": True, "ttl": "1h", "renewable": False},
+          root)["auth"]["client_token"])
+    bao("PUT", "sys/policies/acl/cap-incident", {"policy": INCIDENT_POLICY}, root)
+    write("/vol/operator/incident-token", bao("POST", "auth/token/create-orphan",
+          {"policies": ["cap-incident"], "no_default_policy": True, "ttl": "1h", "renewable": False},
           root)["auth"]["client_token"])
     bao("POST", "auth/token/revoke-self", token=root)
     bao("GET", "transit/keys/cap-app", token=root, expect=(403,))  # No usable root token remains.
