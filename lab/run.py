@@ -23,15 +23,17 @@ NOT_TESTED = [
 ]
 
 
-def docker(*args, check=True, timeout=300):
-    result = subprocess.run(("docker",) + args, capture_output=True, text=True, timeout=timeout)
+def docker(*args, check=True, timeout=300, stdin=None):
+    result = subprocess.run(("docker",) + args, input=stdin, capture_output=True, text=True, timeout=timeout)
     if check and result.returncode:
         raise RuntimeError(f"docker {args[0]} failed: {result.stderr.strip()[-600:]}")
     return result
 
 
 class Lab:
-    def __init__(self):
+    def __init__(self, config=None, pem=None, api_url="http://provider:8081", egress=False):
+        self.config, self.pem, self.api_url, self.egress = config, pem, api_url, egress
+        self.environment = ["--env", "CAP_PROVIDER_CONFIG=" + json.dumps(config)] if config else []
         self.id = "cap-lab-" + uuid.uuid4().hex[:8]
         self.image = self.id + ":local"
         self.checks = {}
@@ -49,11 +51,12 @@ class Lab:
         return [arg for volume, mode in spec
                 for arg in ("--volume", f"{self.name(volume)}:/vol/{volume}:{mode}")]
 
-    def run(self, part, networks, mounts, command, detach=True, extra=()):
+    def run(self, part, networks, mounts, command, detach=True, extra=(), stdin=None):
         hardening = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "256m",
                      "--read-only", "--tmpfs", "/tmp"]
         args = ["create", "--name", self.name(part), "--network", self.name(networks[0]),
-                "--network-alias", part, *hardening, *self.mounts(mounts), *extra, self.image,
+                "--network-alias", part, *hardening, *self.mounts(mounts), *extra,
+                *(["--interactive"] if stdin else []), self.image,
                 "python", "-m", *command]
         docker(*args)
         for network in networks[1:]:
@@ -61,16 +64,18 @@ class Lab:
         if detach:
             docker("start", self.name(part))
             return None
-        result = docker("start", "--attach", self.name(part), check=False)
+        flags = ["--attach"] + (["--interactive"] if stdin else [])
+        result = docker("start", *flags, self.name(part), check=False, stdin=stdin)
         docker("rm", "--force", self.name(part))
         return result
 
     def py(self, part, code, check=True):
         return docker("exec", self.name(part), "python", "-c", code, check=check).stdout.strip()
 
-    def bootstrap(self, action):
+    def bootstrap(self, action, stdin=None):
         every = [(v, "rw") for v in VOLUMES if v != "bao"]
-        result = self.run("bootstrap", ["backend"], every, ["cap.bootstrap", action], detach=False)
+        result = self.run("bootstrap", ["backend"], every, ["cap.bootstrap", action], detach=False,
+                          extra=self.environment, stdin=stdin)
         if result.returncode:
             raise RuntimeError("bootstrap failed: " + result.stderr[-600:])
 
@@ -110,13 +115,19 @@ class Lab:
             time.sleep(0.5)
         raise RuntimeError(f"{host}:{port} not ready")
 
-    def up(self):
+    def build(self):
         wheels = LAB / ".wheels"
         subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--only-binary=:all:",
                         "--platform", "manylinux2014_x86_64", "--python-version", "3.13",
                         "--require-hashes", "-r", str(LAB / "requirements.txt"), "-d", str(wheels)],
                        check=True, timeout=300)
         docker("build", "--quiet", "--tag", self.image, str(LAB))
+
+    def up(self):
+        if not docker("image", "inspect", self.image, check=False).returncode == 0:
+            self.build()
+        if self.egress:
+            docker("network", "create", self.name("egress"))
         for network in ("ingress", "backend"):
             docker("network", "create", "--internal", self.name(network))
         for volume in VOLUMES:
@@ -126,28 +137,31 @@ class Lab:
                "--memory", "512m", "--volume", f"{self.name('bao')}:/openbao/file",
                "--volume", f"{LAB / 'openbao.hcl'}:/lab/openbao.hcl:ro",
                "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/lab/openbao.hcl")
-        self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"])
-        self.bootstrap("enroll")
-        self.run("broker", ["ingress", "backend"],
+        emulated = self.api_url.startswith("http://provider")
+        if emulated:
+            self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
+        self.bootstrap("enroll-import" if self.pem else "enroll", stdin=self.pem)
+        self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
                  [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro")],
                  ["cap.broker"], extra=("--env", "BAO_URL=http://bao:8200",
-                                        "--env", "PROVIDER_URL=http://provider:8081"))
+                                        "--env", f"PROVIDER_URL={self.api_url}"))
         # The client only sleeps; scenarios are exec'd into it.
         self.run("client", ["ingress"], [("client", "ro")], ["http.server", "9", "--bind", "127.0.0.1",
                                                              "--directory", "/app"])
         self.wait_port("client", "broker", 8080)
-        self.wait_port("provider", "127.0.0.1", 8081)
+        if emulated:
+            self.wait_port("provider", "127.0.0.1", 8081)
 
     def restart_broker(self):
         docker("start", self.name("broker"))
         self.wait_port("client", "broker", 8080)
 
     def down(self):
-        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery"):
+        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery", "probe"):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in VOLUMES:
             docker("volume", "rm", "--force", self.name(volume), check=False)
-        for network in ("ingress", "backend"):
+        for network in ("ingress", "backend", "egress"):
             docker("network", "rm", self.name(network), check=False)
         docker("image", "rm", "--force", self.image, check=False)
         left = [docker(kind, "ls", *flags, "--filter", f"name={self.id}", "--quiet").stdout.strip()
@@ -166,6 +180,7 @@ def allowed(reply):
 def scenarios(lab):
     # --- positive control ---
     reply = lab.call()
+    lab.check("result_has_only_typed_fields", set(reply["body"].get("result", {})) == {"path", "sha", "content"}, reply)
     stats = lab.stats()
     lab.check("valid_read_allowed_and_revoked", allowed(reply)
               and reply["body"]["result"]["content"] == "synthetic fixture marker", reply)

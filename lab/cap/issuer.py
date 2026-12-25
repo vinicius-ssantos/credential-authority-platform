@@ -1,12 +1,16 @@
 """GitHub App style issuer: custody signs, the provider issues, the broker verifies scope."""
 import base64
 import json
+import re
 import time
 
 from .common import Deny, request_json
 
-APP_ID = 424242
-INSTALLATION_ID = 7777
+LAB_CONFIG = {"app_id": 424242, "installation_id": 7777,
+              "repositories": {"1001": "cap-lab/cap-sandbox-positive", "1002": "cap-lab/cap-sandbox-negative"}}
+GITHUB_HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
+                  "User-Agent": "cap-lab"}
+_FULL_NAME = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 
 
 def _b64(raw):
@@ -20,12 +24,12 @@ class Signer:
     is enforced by this code only.
     """
 
-    def __init__(self, bao_url, token):
-        self.url, self.token = bao_url, token
+    def __init__(self, bao_url, token, app_id):
+        self.url, self.token, self.app_id = bao_url, token, app_id
 
     def app_jwt(self):
         now = int(time.time())
-        parts = ({"alg": "RS256", "typ": "JWT"}, {"iss": str(APP_ID), "iat": now - 30, "exp": now + 300})
+        parts = ({"alg": "RS256", "typ": "JWT"}, {"iss": str(self.app_id), "iat": now - 30, "exp": now + 300})
         signing_input = b".".join(_b64(json.dumps(p).encode()) for p in parts)
         try:
             status, body = request_json("POST", f"{self.url}/v1/transit/sign/cap-app/sha2-256",
@@ -41,19 +45,50 @@ class Signer:
 
 
 class Provider:
-    def __init__(self, url):
-        self.url = url
+    """Fixed base URL, fixed paths. Redirects are refused by the HTTP helper."""
+
+    def __init__(self, url, config):
+        self.url, self.installation_id = url, int(config["installation_id"])
+        self.repositories = {int(k): v for k, v in config["repositories"].items()}
+        if not all(_FULL_NAME.fullmatch(name) and ".." not in name for name in self.repositories.values()):
+            raise ValueError("invalid repository name in provider configuration")
 
     def _call(self, method, path, bearer, body=None):
-        return request_json(method, self.url + path, body, {"Authorization": "Bearer " + bearer}, timeout=3)
+        headers = dict(GITHUB_HEADERS, Authorization="Bearer " + bearer)
+        return request_json(method, self.url + path, body, headers, timeout=10 if "https" in self.url else 3)
 
     def issue(self, app_jwt, repository_id, permissions):
-        return self._call("POST", f"/app/installations/{INSTALLATION_ID}/access_tokens", app_jwt,
+        return self._call("POST", f"/app/installations/{self.installation_id}/access_tokens", app_jwt,
                           {"repository_ids": [repository_id], "permissions": permissions})
+
+    def repository_path(self, repository_id):
+        if repository_id not in self.repositories:
+            raise Deny("repository_not_configured")
+        return "/repos/" + self.repositories[repository_id]
 
     def read(self, token, request):
         suffix = f"/contents/{request['path']}" if "path" in request else ""
-        return self._call("GET", f"/repositories/{request['repository_id']}{suffix}", token)
+        return self._call("GET", self.repository_path(request["repository_id"]) + suffix, token)
+
+    def write_probe(self, token, repository_id):
+        """Used only by the sandbox probe to prove the provider refuses a write."""
+        return self._call("PUT", self.repository_path(repository_id) + "/contents/cap-write-probe.txt", token,
+                          {"message": "cap sandbox write probe", "content": "c3ludGhldGlj"})
 
     def revoke(self, token):
         return self._call("DELETE", "/installation/token", token)
+
+
+def typed_result(request, body):
+    """Return only declared fields. Provider responses can carry credential-bearing URLs."""
+    try:
+        if "path" not in request:
+            if body["id"] != request["repository_id"]:
+                raise Deny("provider_scope_mismatch", 502)
+            return {"id": body["id"], "name": str(body["name"]), "private": bool(body["private"])}
+        if body["type"] != "file" or body["encoding"] != "base64":
+            raise Deny("provider_read_failed", 502)
+        return {"path": request["path"], "sha": str(body["sha"]),
+                "content": base64.b64decode(body["content"]).decode("utf-8")}
+    except (KeyError, TypeError, ValueError):
+        raise Deny("provider_read_failed", 502) from None

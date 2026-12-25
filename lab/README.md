@@ -18,6 +18,8 @@ scenario, removes everything it created and exits non-zero on any failed check. 
 to the host and no real credential is read or needed. The report records the commit and whether the
 tree was dirty.
 
+Running against a private sandbox GitHub App is a separate, owner-only step: see [SANDBOX.md](SANDBOX.md).
+
 ## Parts
 
 | Container | Role | Networks |
@@ -25,7 +27,7 @@ tree was dirty.
 | `client` | Synthetic workload holding its own identity key | ingress |
 | `broker` | Verifies identity and policy, calls custody and provider, keeps the token | ingress, backend |
 | `bao` | OpenBao 2.7.2 (digest pinned), non-dev, raft storage, transit signing key | backend |
-| `provider` | Emulator of the GitHub App endpoints used; **not GitHub** | backend |
+| `provider` | Emulator of the GitHub App endpoints used; **not GitHub**. Absent in live sandbox runs | backend |
 
 One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recovery (`cap/recovery.py`).
 

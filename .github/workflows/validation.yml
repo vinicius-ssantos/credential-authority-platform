@@ -53,3 +53,5 @@ jobs:
           python-version: '3.13'
       - name: Run the disposable synthetic lab
         run: python -B lab/run.py
+      - name: Rehearse the sandbox run against the emulator
+        run: python -B lab/sandbox.py --rehearsal
