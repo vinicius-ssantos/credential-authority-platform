@@ -58,3 +58,10 @@ administrator key and audience, and refused if it moves backwards.
 | ID-07 | Registry corrupt and rollback, audit and state failure covered | Clock failure NOT RUN |
 | ID-08 | Rotation overlap, retirement and disable covered | Overlap expiry by elapsed time NOT RUN |
 | ID-09, ID-10 | Covered | Output scan covers tokens and keys, not every claim |
+
+## Stage 1 acceptance (2026-12-25)
+
+Accepted at the owner's request for the synthetic lab only, against ID-01 to ID-10 as tabulated above. Code at
+`332a6282311001029590053c35b2c41eb2945d40`: lab 158/158, CI PASS, automated review only (no independent or human review).
+
+Residual risks: no OIDC/JWKS, clock failure or certificate revocation; one broker replay store; one operator holds workload and administrator keys. Requirements that these leave unmet for real use remain binding for stage 3.
