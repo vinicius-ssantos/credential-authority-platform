@@ -6,4 +6,4 @@
 - [x] 2.1 Stage 1 admission applies (synthetic, disposable); no other authorization used.
 - [x] 2.2 Pin and verify artifact; establish isolated non-dev synthetic custody and signer.
 - [x] 2.3 Execute role, export, metadata, logging, TLS and backup/unseal tests (VAULT table in the design document).
-- [ ] 2.4 Record exact evidence, residual risks and review before accepting #8; coordinate #9 and M4.
+- [x] 2.4 Evidence and residual risks recorded in docs/security/protected-custody-design.md; accepted for stage 1 (synthetic) only, at the owner's request (#8).

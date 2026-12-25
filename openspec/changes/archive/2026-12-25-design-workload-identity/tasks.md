@@ -7,4 +7,4 @@
 - [x] 2.1 Verify independent admission qualification and scoped implementation authorization.
 - [x] 2.2 Implement registry, trusted identity adapters and replay handling with synthetic fixtures.
 - [x] 2.3 Execute cryptographic, cross-project, outage and concurrency tests.
-- [ ] 2.4 Record exact evidence, review and acceptance; archive only after completion.
+- [x] 2.4 Evidence and residual risks recorded in docs/security/workload-identity-design.md; accepted for stage 1 (synthetic) only, at the owner's request (#7).

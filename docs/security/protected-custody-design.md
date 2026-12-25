@@ -53,3 +53,10 @@ Run by `python3 -B lab/run.py`; see `lab/README.md`. One operator and one Docker
 ## Integrated design evidence
 
 PR #39 exact head 53eea37d7777f87708588f1cf710432c4506fd88 received [Codex code review without findings](https://github.com/vinicius-ssantos/credential-authority-platform/pull/39#issuecomment-7345737696) and [CI PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46883509920). Merge 8f2de7a1beaab3fb365597cf456782cfe75ec665 passed [post-merge CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46885596744). Existing tests 23/23, strict OpenSpec 8/8. Design review only; all new operational test cases remain NOT RUN, and issue #6 remains a prerequisite.
+
+## Stage 1 acceptance (2026-12-25)
+
+Accepted at the owner's request for the synthetic lab only, against VAULT-01 to VAULT-10 as tabulated above. Code at
+`332a6282311001029590053c35b2c41eb2945d40`: lab 158/158, CI PASS, automated review only (no independent or human review).
+
+Residual risks: independent bootstrap and recovery custody is NOT demonstrated (one operator and host); single unseal share; backup on the same host; no custody audit device. Requirements that these leave unmet for real use remain binding for stage 3.
