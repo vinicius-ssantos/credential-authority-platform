@@ -14,6 +14,8 @@ from .issuer import Provider, Signer
 from .state import State
 
 MAX_TOKEN_SECONDS = 3600
+# Answers that establish the provider rejected the request before creating anything.
+DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 
 
 class Broker:
@@ -77,10 +79,11 @@ class Broker:
         except OSError:
             mark("unknown")  # A token may exist. Never retry blindly.
             raise Deny("issuance_outcome_unknown", 502) from None
-        if status != 201:
+        if status in DEFINITIVE_REFUSALS:
             mark("failed")
             raise Deny("provider_refused", 502)
-        token = issued.get("token")
+        # Any other answer, a server error included, does not prove that no token was created.
+        token = issued.get("token") if status == 201 else None
         if not isinstance(token, str):
             mark("unknown")
             raise Deny("issuance_outcome_unknown", 502)

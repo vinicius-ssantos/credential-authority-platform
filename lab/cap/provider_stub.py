@@ -85,6 +85,8 @@ class Handler(JsonHandler):
         TOKENS[token] = {"repositories": repositories, "permissions": permissions, "expires": expires}
         STATS.update(issued=STATS["issued"] + 1, tokens=STATS["tokens"] + [token],
                      last_scope={"repository_ids": repositories, "permissions": permissions})
+        if FAULTS["issue"] == "server_error":  # The token exists although the answer says error.
+            raise Deny("server_error", 500)
         if FAULTS["issue"] == "hang":
             time.sleep(10)
         return self.reply(201, {

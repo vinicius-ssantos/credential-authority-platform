@@ -253,6 +253,15 @@ def scenarios(lab):
     reply = lab.call()
     lab.check("issuance_timeout_unknown_without_retry",
               denied(reply, "issuance_outcome_unknown") and lab.stats()["issued"] == before + 1, reply)
+    lab.fault(issue="server_error")
+    before = lab.stats()["issued"]
+    reply = lab.call()
+    recorded = lab.py("broker", "import sqlite3;c=sqlite3.connect('/vol/state/state.sqlite');"
+                      "print(c.execute('select state from grants where id=?',"
+                      f"('{reply['body']['correlation_id']}',)).fetchone()[0])")
+    lab.check("issuance_server_error_is_unknown_not_failed",
+              denied(reply, "issuance_outcome_unknown") and recorded == "unknown"
+              and lab.stats()["issued"] == before + 1, (reply, recorded))
     lab.fault(issue="ok")
 
     # --- containment, custody seal, audit failure ---

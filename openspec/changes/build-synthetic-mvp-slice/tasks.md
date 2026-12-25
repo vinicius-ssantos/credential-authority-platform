@@ -5,6 +5,6 @@
 - [x] 1.4 Add the CI job.
 
 ## 2. Evidence and review
-- [ ] 2.1 Record the CI result for the exact head commit.
-- [ ] 2.2 Obtain review of the exact head and disposition its findings. No human second reviewer exists; automated review is labeled as such.
-- [ ] 2.3 Verify post-merge CI. Archive only after 2.1 to 2.3.
+- [x] 2.1 Record the CI result for the exact head commit: PR #44 head `8c0373d`, run 51792070633, `validate` and `lab` PASS.
+- [ ] 2.2 Obtain review of the exact head and disposition its findings. No human second reviewer exists; automated review is labeled as such. Automated review of `8c0373d` raised one P2 (issuance 5xx recorded as `failed`); PR #44 was merged by the owner account before its disposition. The fix is in the follow-up change.
+- [ ] 2.3 Verify post-merge CI (merge `310f626`, run 51792679458 PASS; repeat for the follow-up). Archive only after 2.1 to 2.3.
