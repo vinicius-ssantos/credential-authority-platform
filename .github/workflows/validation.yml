@@ -58,3 +58,5 @@ jobs:
         run: python -B lab/run.py
       - name: Rehearse the sandbox run against the emulator
         run: python -B lab/sandbox.py --rehearsal
+      - name: Seeded leak test of discovery with the real scanner
+        run: python -B lab/discovery_test.py
