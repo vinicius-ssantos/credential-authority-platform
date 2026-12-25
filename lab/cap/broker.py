@@ -10,10 +10,11 @@ from pathlib import Path
 from . import identity, policy
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json
-from .issuer import Provider, Signer
+from .issuer import Provider, Signer, typed_result
 from .state import State
 
 MAX_TOKEN_SECONDS = 3600
+PROVIDER_CLOCK_SKEW = 60  # The provider computes expiry with its own clock.
 # Answers that establish the provider rejected the request before creating anything.
 DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 
@@ -93,14 +94,15 @@ class Broker:
             expires = datetime.fromisoformat(issued["expires_at"].replace("Z", "+00:00")).timestamp()
             if (issued.get("permissions") != permissions
                     or [r["id"] for r in issued.get("repositories", [])] != [request["repository_id"]]
-                    or expires - time.time() > MAX_TOKEN_SECONDS + identity.CLOCK_SKEW):
+                    or expires - time.time() > MAX_TOKEN_SECONDS + PROVIDER_CLOCK_SKEW):
                 raise Deny("provider_scope_mismatch", 502)
             # Containment is re-read at execution time, not only at admission.
             if self.contained(principal):
                 raise Deny("principal_contained")
-            status, result = self.provider.read(token, request)
+            status, body = self.provider.read(token, request)
             if status != 200:
                 raise Deny("provider_read_failed", 502)
+            result = typed_result(request, body)
         except Deny as denial:
             problem = denial
         except OSError:
@@ -153,10 +155,11 @@ def serve(broker):
 def main():
     audit = AuditLog("/vol/audit/audit.jsonl")
     state = State("/vol/state/state.sqlite", audit, "/vol/control/checkpoint")
+    config = load_json("/vol/registry/provider.json")
     broker = Broker(
         load_json("/vol/registry/registry.json"), load_json("/vol/registry/policy.json"), state,
-        Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()),
-        Provider(os.environ["PROVIDER_URL"]), "/vol/control/containment.json")
+        Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"]),
+        Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json")
     try:
         state.require_current()
         broker.recover_open_grants()

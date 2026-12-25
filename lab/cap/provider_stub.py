@@ -1,5 +1,7 @@
 """Emulator of the GitHub App endpoints the lab uses. NOT GitHub: passing here proves nothing live."""
+import base64
 import json
+import os
 import secrets
 import time
 from datetime import datetime, timezone
@@ -9,10 +11,11 @@ from pathlib import Path
 import jwt
 
 from .common import Deny, JsonHandler
-from .issuer import APP_ID, INSTALLATION_ID
+from .issuer import LAB_CONFIG
 
-REPOSITORIES = {1001: {"name": "cap-sandbox-positive", "installed": True},
-                1002: {"name": "cap-sandbox-negative", "installed": False}}
+CONFIG = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
+IDS = sorted(int(k) for k in CONFIG["repositories"])
+REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
 TOKENS = {}
 FAULTS = {"issue": "ok", "revoke": "ok"}
 STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None}
@@ -40,32 +43,50 @@ class Handler(JsonHandler):
     def do_POST(self):
         self.dispatch("post")
 
+    def do_PUT(self):
+        self.dispatch("put")
+
     def do_DELETE(self):
         self.dispatch("delete")
 
     def get(self):
         if self.path == "/_lab/stats":
             return self.reply(200, STATS)
-        parts = self.path.strip("/").split("/", 3)
+        parts = self.path.strip("/").split("/", 4)
         grant = self.grant()
-        if parts[0] != "repositories" or int(parts[1]) not in grant["repositories"]:
+        repository = self.repository(parts, grant)
+        if len(parts) == 3:
+            return self.reply(200, {"id": repository, "name": parts[2], "private": True})
+        if grant["permissions"].get("contents") != "read" or parts[3:] != ["contents", "README.md"]:
             raise Deny("not_found", 404)
-        repository = int(parts[1])
-        if len(parts) == 2:
-            return self.reply(200, {"id": repository, "name": REPOSITORIES[repository]["name"], "private": True})
-        if grant["permissions"].get("contents") != "read" or parts[3] != "README.md":
-            raise Deny("not_found", 404)
-        return self.reply(200, {"path": parts[3], "content": "synthetic fixture marker"})
+        return self.reply(200, {
+            "type": "file", "encoding": "base64", "sha": "0" * 40,
+            "content": base64.b64encode(b"synthetic fixture marker").decode(),
+            "download_url": "https://invalid.example/raw?token=" + self.bearer()})
+
+    def repository(self, parts, grant):
+        full_name = "/".join(parts[1:3])
+        for repository, known in REPOSITORIES.items():
+            if parts[0] == "repos" and known["name"] == full_name and repository in grant["repositories"]:
+                return repository
+        raise Deny("not_found", 404)
+
+    def put(self):
+        grant = self.grant()
+        self.repository(self.path.strip("/").split("/", 4), grant)
+        if grant["permissions"].get("contents") != "write":
+            raise Deny("forbidden", 403)
+        return self.reply(201, {})
 
     def post(self):
         if self.path == "/_lab/faults":
             FAULTS.update(json.loads(self.body()))
             return self.reply(200, FAULTS)
-        if self.path != f"/app/installations/{INSTALLATION_ID}/access_tokens":
+        if self.path != f"/app/installations/{CONFIG['installation_id']}/access_tokens":
             raise Deny("not_found", 404)
         try:
             key = Path("/vol/provider/app-public.pem").read_text()
-            claims = jwt.decode(self.bearer(), key, algorithms=["RS256"], issuer=str(APP_ID),
+            claims = jwt.decode(self.bearer(), key, algorithms=["RS256"], issuer=str(CONFIG["app_id"]),
                                 options={"require": ["iss", "iat", "exp"]})
             if claims["exp"] - claims["iat"] > 600:
                 raise Deny("bad_credentials", 401)

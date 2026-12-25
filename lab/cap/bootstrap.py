@@ -1,14 +1,20 @@
 """One-shot lab enrollment: synthetic identities, custody key and least-privilege signer token."""
+import base64
 import json
+import os
+import secrets
 import sys
 import time
 from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.keywrap import aes_key_wrap_with_padding
 
 from .audit import AuditLog
 from .common import request_json
+from .issuer import LAB_CONFIG
 from .state import State
 
 BAO = "http://bao:8200"
@@ -51,7 +57,28 @@ def unseal():
     bao("PUT", "sys/unseal", {"key": share})
 
 
-def enroll():
+def import_key(root, pem):
+    """Wrap an existing RSA key for custody (transit BYOK). Plaintext stays in this one-shot process."""
+    private = serialization.load_pem_private_key(pem, password=None)
+    if not isinstance(private, rsa.RSAPrivateKey) or private.key_size != 2048:
+        raise SystemExit("bootstrap: expected a 2048-bit RSA private key")
+    wrapping = serialization.load_pem_public_key(
+        bao("GET", "transit/wrapping_key", token=root)["data"]["public_key"].encode())
+    ephemeral = secrets.token_bytes(32)
+    der = private.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+    oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
+    blob = wrapping.encrypt(ephemeral, oaep) + aes_key_wrap_with_padding(ephemeral, der)
+    bao("POST", "transit/keys/cap-app/import",
+        {"type": "rsa-2048", "hash_function": "SHA256", "exportable": False,
+         "ciphertext": base64.b64encode(blob).decode()}, root)
+    return private.public_key().public_bytes(serialization.Encoding.PEM,
+                                             serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+
+
+def enroll(pem=None):
+    config = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
+    positive = config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
     wait_for_bao()
     init = bao("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1})
     write("/vol/operator/unseal-share", init["keys_base64"][0])
@@ -62,8 +89,14 @@ def enroll():
             break
         time.sleep(0.5)
     bao("POST", "sys/mounts/transit", {"type": "transit"}, root)
-    bao("POST", "transit/keys/cap-app", {"type": "rsa-2048", "exportable": False}, root)
+    if pem:
+        expected = import_key(root, pem)
+    else:
+        bao("POST", "transit/keys/cap-app", {"type": "rsa-2048", "exportable": False}, root)
     key = bao("GET", "transit/keys/cap-app", token=root)["data"]["keys"]["1"]["public_key"]
+    if pem and key.strip() != expected.strip():
+        raise SystemExit("bootstrap: imported key does not match the supplied key")
+    write("/vol/registry/provider.json", json.dumps(config))
     write("/vol/provider/app-public.pem", key)
     bao("PUT", "sys/policies/acl/cap-signer", {"policy": SIGNER_POLICY}, root)
     signer = bao("POST", "auth/token/create-orphan",
@@ -85,7 +118,7 @@ def enroll():
 
     def task(name, operations, expires=3600, budget=1000, principal="agent-a"):
         return {"id": name, "principal": principal, "project": "alpha" if principal == "agent-a" else "beta",
-                "environment": "lab", "operations": operations, "repository_ids": [1001],
+                "environment": "lab", "operations": operations, "repository_ids": [positive],
                 "expires_at": now + expires, "max_operations": budget}
 
     everything = ["repo.read_metadata", "repo.read_content"]
@@ -101,4 +134,5 @@ def enroll():
 
 
 if __name__ == "__main__":
-    {"enroll": enroll, "unseal": unseal}[sys.argv[1]]()
+    {"enroll": enroll, "unseal": unseal,
+     "enroll-import": lambda: enroll(sys.stdin.buffer.read())}[sys.argv[1]]()

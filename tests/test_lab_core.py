@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 
 from cap.audit import AuditLog  # noqa: E402
 from cap.common import Deny  # noqa: E402
+from cap.issuer import Provider, typed_result  # noqa: E402
 from cap.policy import authorize, parse_request  # noqa: E402
 from cap.state import State  # noqa: E402
 
@@ -63,6 +64,27 @@ class StateTest(unittest.TestCase):
         (self.root / "db").unlink()
         self.assertEqual(self.reason(self.state.require_current), "state_unavailable")
         self.assertFalse((self.root / "db").exists())
+
+
+class TypedResultTest(unittest.TestCase):
+    CONTENT = {"type": "file", "encoding": "base64", "sha": "a", "content": "aGk=",
+               "download_url": "https://invalid.example/?token=synthetic"}
+
+    def test_undeclared_provider_fields_are_dropped(self):
+        result = typed_result({"repository_id": 1, "path": "f"}, self.CONTENT)
+        self.assertEqual(result, {"path": "f", "sha": "a", "content": "hi"})
+
+    def test_unexpected_shapes_and_repository_are_refused(self):
+        for request, body in (({"repository_id": 1, "path": "f"}, [self.CONTENT]),
+                              ({"repository_id": 1, "path": "f"}, dict(self.CONTENT, type="symlink")),
+                              ({"repository_id": 1}, {"id": 2, "name": "other", "private": True})):
+            with self.subTest(body=body), self.assertRaises(Deny):
+                typed_result(request, body)
+
+    def test_repository_names_cannot_reshape_the_url(self):
+        for name in ("a/../b", "a/b/c", "a/b?x=1", "https://x/y"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                Provider("http://x", {"installation_id": 1, "repositories": {"1": name}})
 
 
 class PolicyTest(unittest.TestCase):
