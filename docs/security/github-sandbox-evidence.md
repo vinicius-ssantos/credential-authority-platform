@@ -29,3 +29,14 @@ design says no agent use. This run does not satisfy that requirement, so task 2.
 
 Not covered: TLS inside the lab, egress restricted to GitHub, anything about real use (stage 3). The App's
 configured permissions were not inspected; the run shows only the behavior above.
+
+## Later runs the same day
+
+| Commit | Started by | Result |
+|---|---|---|
+| `a9152f1` | Owner | FAIL 13/14: the metadata read was served, the revocation acknowledged, and the single confirmation read was not denied, so the grant was reported `revocation_unconfirmed` |
+| `9aad3d6` | Agent | No result: Docker had no free network address pool while CI ran the lab on the same host |
+| `9aad3d6` | Agent, at the owner's request | PASS 14/14 |
+
+The bounded confirmation read added after the failure was not triggered in the passing run (no diagnostic
+line), so a provider propagation delay remains a hypothesis. Task 2.1 still needs a run started by the owner.
