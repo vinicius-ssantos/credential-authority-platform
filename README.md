@@ -4,6 +4,7 @@ Status: Discovery / pre-implementation. Private, self-hosted, multi-project and 
 
 MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped policy, lifecycle, typed proxy, audit and independent recovery. Later: ecosystem integration, other providers, discovery, drift, recommendations and exception-oriented UI. No real credentials or production migration during discovery.
 
+- [Synthetic lab: first executable slice](lab/README.md) (synthetic only; qualifies no milestone)
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Backlog](docs/backlog.md)

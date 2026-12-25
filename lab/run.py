@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Build the disposable lab, run every scenario against real containers, report, clean up."""
+import argparse
+import json
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+LAB = Path(__file__).resolve().parent
+BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
+             "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
+VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control", "bao")
+NOT_TESTED = [
+    "Live GitHub App issuance, expiry and revocation (the provider is an emulator)",
+    "TLS or mTLS on any lab connection; sender-constrained assertions",
+    "OIDC federation or a JWKS identity provider; a distinct authenticated admin identity",
+    "Independence of operator, recovery, evidence and host (one operator, one Docker daemon)",
+    "Custody backup/restore, split unseal shares, key rotation or protected key import",
+    "Provider token expiry by elapsed time; identity key rotation",
+    "Independent human review, dedicated security review and production qualification",
+]
+
+
+def docker(*args, check=True, timeout=300):
+    result = subprocess.run(("docker",) + args, capture_output=True, text=True, timeout=timeout)
+    if check and result.returncode:
+        raise RuntimeError(f"docker {args[0]} failed: {result.stderr.strip()[-600:]}")
+    return result
+
+
+class Lab:
+    def __init__(self):
+        self.id = "cap-lab-" + uuid.uuid4().hex[:8]
+        self.image = self.id + ":local"
+        self.checks = {}
+        self.outputs = []
+        self.tokens = set()
+
+    def name(self, part):
+        return f"{self.id}-{part}"
+
+    def check(self, label, condition, observed=None):
+        self.checks[label] = "PASS" if condition else "FAIL"
+        print(f"{self.checks[label]:4} {label}" + ("" if condition else f"  observed={observed}"), flush=True)
+
+    def mounts(self, spec):
+        return [arg for volume, mode in spec
+                for arg in ("--volume", f"{self.name(volume)}:/vol/{volume}:{mode}")]
+
+    def run(self, part, networks, mounts, command, detach=True, extra=()):
+        hardening = ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "256m",
+                     "--read-only", "--tmpfs", "/tmp"]
+        args = ["create", "--name", self.name(part), "--network", self.name(networks[0]),
+                "--network-alias", part, *hardening, *self.mounts(mounts), *extra, self.image,
+                "python", "-m", *command]
+        docker(*args)
+        for network in networks[1:]:
+            docker("network", "connect", "--alias", part, self.name(network), self.name(part))
+        if detach:
+            docker("start", self.name(part))
+            return None
+        result = docker("start", "--attach", self.name(part), check=False)
+        docker("rm", "--force", self.name(part))
+        return result
+
+    def py(self, part, code, check=True):
+        return docker("exec", self.name(part), "python", "-c", code, check=check).stdout.strip()
+
+    def bootstrap(self, action):
+        every = [(v, "rw") for v in VOLUMES if v != "bao"]
+        result = self.run("bootstrap", ["backend"], every, ["cap.bootstrap", action], detach=False)
+        if result.returncode:
+            raise RuntimeError("bootstrap failed: " + result.stderr[-600:])
+
+    def recovery(self, *command):
+        mounts = [("audit", "ro"), ("state", "rw"), ("control", "rw"), ("operator", "rw")]
+        result = self.run("recovery", ["backend"], mounts, ["cap.recovery", *command], detach=False)
+        self.outputs.append(result.stdout + result.stderr)
+        return result.returncode, json.loads(result.stdout or "{}")
+
+    def call(self, path="README.md", task="task-read", operation="repo.read_content",
+             repository=1001, request=None, **spec):
+        if request is None:
+            request = {"operation": operation, "repository_id": repository}
+            if operation == "repo.read_content":
+                request["path"] = path
+        spec.update(request=request, task=task)
+        output = docker("exec", self.name("client"), "python", "-m", "cap.client", json.dumps(spec)).stdout
+        self.outputs.append(output)
+        replies = json.loads(output)
+        return replies if spec.get("repeat") else replies[0]
+
+    def stats(self):
+        stats = json.loads(self.py("provider", "import urllib.request as u;"
+                                   "print(u.urlopen('http://127.0.0.1:8081/_lab/stats').read().decode())"))
+        self.tokens.update(stats.pop("tokens"))
+        return stats
+
+    def fault(self, **faults):
+        self.py("provider", "import urllib.request as u;u.urlopen(u.Request("
+                f"'http://127.0.0.1:8081/_lab/faults',data={json.dumps(faults).encode()!r},method='POST'))")
+
+    def wait_port(self, part, host, port):
+        code = f"import socket;socket.create_connection(('{host}',{port}),1)"
+        for _ in range(60):
+            if not docker("exec", self.name(part), "python", "-c", code, check=False).returncode:
+                return
+            time.sleep(0.5)
+        raise RuntimeError(f"{host}:{port} not ready")
+
+    def up(self):
+        wheels = LAB / ".wheels"
+        subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--only-binary=:all:",
+                        "--platform", "manylinux2014_x86_64", "--python-version", "3.13",
+                        "--require-hashes", "-r", str(LAB / "requirements.txt"), "-d", str(wheels)],
+                       check=True, timeout=300)
+        docker("build", "--quiet", "--tag", self.image, str(LAB))
+        for network in ("ingress", "backend"):
+            docker("network", "create", "--internal", self.name(network))
+        for volume in VOLUMES:
+            docker("volume", "create", self.name(volume))
+        docker("run", "--detach", "--name", self.name("bao"), "--network", self.name("backend"),
+               "--network-alias", "bao", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "--memory", "512m", "--volume", f"{self.name('bao')}:/openbao/file",
+               "--volume", f"{LAB / 'openbao.hcl'}:/lab/openbao.hcl:ro",
+               "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/lab/openbao.hcl")
+        self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"])
+        self.bootstrap("enroll")
+        self.run("broker", ["ingress", "backend"],
+                 [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro")],
+                 ["cap.broker"], extra=("--env", "BAO_URL=http://bao:8200",
+                                        "--env", "PROVIDER_URL=http://provider:8081"))
+        # The client only sleeps; scenarios are exec'd into it.
+        self.run("client", ["ingress"], [("client", "ro")], ["http.server", "9", "--bind", "127.0.0.1",
+                                                             "--directory", "/app"])
+        self.wait_port("client", "broker", 8080)
+        self.wait_port("provider", "127.0.0.1", 8081)
+
+    def restart_broker(self):
+        docker("start", self.name("broker"))
+        self.wait_port("client", "broker", 8080)
+
+    def down(self):
+        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery"):
+            docker("rm", "--force", "--volumes", self.name(part), check=False)
+        for volume in VOLUMES:
+            docker("volume", "rm", "--force", self.name(volume), check=False)
+        for network in ("ingress", "backend"):
+            docker("network", "rm", self.name(network), check=False)
+        docker("image", "rm", "--force", self.image, check=False)
+        left = [docker(kind, "ls", *flags, "--filter", f"name={self.id}", "--quiet").stdout.strip()
+                for kind, flags in (("container", ("--all",)), ("volume", ()), ("network", ()))]
+        self.check("cleanup_leaves_nothing", not any(left), left)
+
+
+def denied(reply, reason):
+    return reply["status"] >= 400 and reply["body"].get("reason") == reason
+
+
+def allowed(reply):
+    return reply["status"] == 200 and reply["body"].get("grant_state") == "revoked_confirmed"
+
+
+def scenarios(lab):
+    # --- positive control ---
+    reply = lab.call()
+    stats = lab.stats()
+    lab.check("valid_read_allowed_and_revoked", allowed(reply)
+              and reply["body"]["result"]["content"] == "synthetic fixture marker", reply)
+    lab.check("provider_received_exact_scope", stats["last_scope"] == {
+        "repository_ids": [1001], "permissions": {"contents": "read", "metadata": "read"}}, stats["last_scope"])
+    lab.check("token_not_returned_to_caller", "ghs_" not in json.dumps(reply), reply)
+    lab.check("metadata_only_task_allowed",
+              allowed(lab.call(task="task-metadata", operation="repo.read_metadata")))
+
+    # --- denials: none may reach the provider ---
+    before = lab.stats()["issued"]
+    cases = {
+        "identity_wrong_audience": (lab.call(claims={"aud": "other"}), "wrong_audience"),
+        "identity_expired": (lab.call(claims={"iat": -120, "exp": -60}), "expired_assertion"),
+        "identity_lifetime_too_long": (lab.call(claims={"exp": 3600}), "lifetime_too_long"),
+        "identity_unenrolled_key": (lab.call(key="rogue"), "bad_signature"),
+        "identity_unsigned": (lab.call(unsigned=True), "unsupported_assertion"),
+        "identity_unknown_subject": (lab.call(claims={"sub": "agent-z"}), "unknown_identity"),
+        "identity_issued_in_future": (lab.call(claims={"iat": 60, "exp": 120}), "invalid_assertion"),
+        "identity_malformed_task": (lab.call(task=["task-read"]), "invalid_assertion"),
+        "identity_unknown_issuer": (lab.call(claims={"iss": "elsewhere"}), "unknown_identity"),
+        "identity_body_swapped": (lab.call(send={"operation": "repo.read_metadata", "repository_id": 1001}),
+                                  "request_binding_mismatch"),
+        "policy_cross_project": (lab.call(**{"as": "agent-b"}), "task_not_delegated"),
+        "policy_unknown_task": (lab.call(task="task-none"), "unknown_task"),
+        "policy_expired_task": (lab.call(task="task-expired"), "task_expired"),
+        "policy_operation_not_granted": (lab.call(task="task-metadata"), "operation_not_granted"),
+        "policy_negative_repository": (lab.call(repository=1002), "repository_not_granted"),
+        "policy_write_operation_unknown": (lab.call(request={"operation": "repo.write_content",
+                                                             "repository_id": 1001}), "unknown_operation"),
+        "policy_caller_scope_field": (lab.call(request={"operation": "repo.read_metadata", "repository_id": 1001,
+                                                        "permissions": {"contents": "write"}}),
+                                      "invalid_request"),
+        "policy_path_traversal": (lab.call(path="../secrets"), "invalid_path"),
+    }
+    for label, (reply, reason) in cases.items():
+        lab.check(label, denied(reply, reason), reply)
+    lab.check("denials_never_reached_provider", lab.stats()["issued"] == before)
+
+    first, second = lab.call(task="task-budget"), lab.call(task="task-budget")
+    lab.check("policy_budget_enforced", allowed(first) and denied(second, "budget_exhausted"), (first, second))
+    before = lab.stats()["issued"]
+    replies = lab.call(repeat=8)
+    lab.check("concurrent_replay_admits_once",
+              sum(allowed(r) for r in replies) == 1
+              and sum(denied(r, "replayed_assertion") for r in replies) == 7
+              and lab.stats()["issued"] == before + 1, replies)
+
+    # --- network and custody boundaries ---
+    probe = ("import socket\ntry:\n socket.create_connection(('{}',{}),2);print('open')\n"
+             "except OSError:\n print('closed')")
+    for label, part, host, port, expected in (
+            ("client_reaches_broker", "client", "broker", 8080, "open"),
+            ("client_cannot_reach_custody", "client", "bao", 8200, "closed"),
+            ("client_cannot_reach_provider", "client", "provider", 8081, "closed"),
+            ("broker_has_no_internet_egress", "broker", "1.1.1.1", 443, "closed")):
+        observed = lab.py(part, probe.format(host, port))
+        lab.check(label, observed == expected, observed)
+    custody = json.loads(lab.py("broker", "\n".join([
+        "import json", "from cap.common import request_json",
+        "t={'X-Vault-Token':open('/vol/broker/bao-token').read()}",
+        "def s(m,p,b=None): return request_json(m,'http://bao:8200/v1/'+p,b,t)[0]",
+        "print(json.dumps({'sign':s('POST','transit/sign/cap-app/sha2-256',{'input':'c3ludGhldGlj'}),",
+        "'read_key':s('GET','transit/keys/cap-app'),",
+        "'export':s('GET','transit/export/signing-key/cap-app'),",
+        "'other_key':s('POST','transit/sign/other/sha2-256',{'input':'c3ludGhldGlj'}),",
+        "'policy':s('PUT','sys/policies/acl/cap-signer',{'policy':'x'}),",
+        "'new_token':s('POST','auth/token/create',{})}))"])))
+    lab.check("custody_signer_can_sign", custody.pop("sign") == 200)
+    lab.check("custody_signer_can_do_nothing_else", all(v == 403 for v in custody.values()), custody)
+
+    # --- provider faults ---
+    lab.fault(issue="excess")
+    reply = lab.call()
+    stats = lab.stats()
+    lab.check("excess_scope_refused_and_revoked",
+              denied(reply, "provider_scope_mismatch") and stats["revoked"] == stats["issued"], (reply, stats))
+    lab.fault(issue="ok", revoke="fail")
+    reply = lab.call()
+    lab.stats()
+    lab.check("revocation_failure_reported_unconfirmed",
+              reply["body"].get("grant_state") == "revocation_unconfirmed", reply)
+    lab.fault(revoke="ok", issue="hang")
+    before = lab.stats()["issued"]
+    reply = lab.call()
+    lab.check("issuance_timeout_unknown_without_retry",
+              denied(reply, "issuance_outcome_unknown") and lab.stats()["issued"] == before + 1, reply)
+    lab.fault(issue="ok")
+
+    # --- containment, custody seal, audit failure ---
+    lab.recovery("contain", "agent-a")
+    lab.check("contained_principal_denied", denied(lab.call(), "principal_contained"))
+    lab.recovery("release", "agent-a")
+    lab.check("released_principal_allowed", allowed(lab.call()))
+
+    docker("restart", lab.name("bao"))
+    lab.wait_port("broker", "bao", 8200)
+    lab.check("sealed_custody_denies", denied(lab.call(), "custody_unavailable"))
+    lab.bootstrap("unseal")
+    for _ in range(20):
+        reply = lab.call()
+        if allowed(reply):
+            break
+        time.sleep(0.5)
+    lab.check("unsealed_custody_resumes", allowed(reply), reply)
+
+    before = lab.stats()["issued"]
+    lab.py("broker", "import os;os.chmod('/vol/audit/audit.jsonl',0o400)")
+    reply = lab.call()
+    lab.py("broker", "import os;os.chmod('/vol/audit/audit.jsonl',0o600)")
+    lab.check("audit_unwritable_denies_before_provider",
+              denied(reply, "audit_unavailable") and lab.stats()["issued"] == before, reply)
+
+    # --- crash between intent and outcome ---
+    lab.fault(issue="hang")
+    before = lab.stats()["issued"]
+    pending = subprocess.Popen(["docker", "exec", lab.name("client"), "python", "-m", "cap.client", json.dumps(
+        {"request": {"operation": "repo.read_metadata", "repository_id": 1001}})],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(40):
+        if lab.stats()["issued"] > before:
+            break
+        time.sleep(0.1)
+    docker("kill", lab.name("broker"))
+    pending.wait(timeout=60)
+    lab.fault(issue="ok")
+    lab.restart_broker()
+    states = json.loads(lab.py("broker", "import json,sqlite3;c=sqlite3.connect('/vol/state/state.sqlite');"
+                               "print(json.dumps([r[0] for r in c.execute('select state from grants')]))"))
+    lab.check("crash_leaves_grant_unknown_not_open",
+              "unknown" in states and not {"requested", "issued"} & set(states), states)
+    lab.check("broker_serves_after_crash", allowed(lab.call()))
+
+    # --- rollback and tamper drill ---
+    lab.recovery("backup")
+    used = {"jti": "replay-after-restore-0001"}
+    lab.check("operation_after_backup_allowed", allowed(lab.call(claims=used)))
+    lab.recovery("restore")
+    lab.check("restored_old_state_quarantined", denied(lab.call(), "quarantine_state_mismatch"))
+    lab.check("quarantine_persists_across_requests",
+              all(denied(lab.call(claims=c), "quarantine_state_mismatch") for c in ({}, used, {})))
+    lab.recovery("reconcile")
+    lab.check("reconciled_state_rejects_consumed", denied(lab.call(claims=used), "replayed_assertion"))
+    lab.check("reconciled_state_serves_fresh_requests", allowed(lab.call()))
+
+    lab.recovery("checkpoint")
+    audit = "p='/vol/audit/audit.jsonl';d=open(p).read();"
+    lab.py("broker", audit + "open('/tmp/a','w').write(d);open(p,'w').write(''.join(d.splitlines(True)[:-3]))")
+    lab.check("truncated_audit_quarantined", denied(lab.call(), "quarantine_checkpoint"))
+    code, output = lab.recovery("reconcile")
+    lab.check("reconcile_refuses_truncated_audit", code != 0 and output == {"refused": "quarantine_checkpoint"}, output)
+    lab.py("broker", "open('/vol/audit/audit.jsonl','w').write(open('/tmp/a').read())")
+    lab.py("broker", audit + "open(p,'w').write(d.replace('agent-a','agent-x',1))")
+    lab.check("edited_audit_quarantined", denied(lab.call(), "audit_unverifiable"))
+    lab.py("broker", "open('/vol/audit/audit.jsonl','w').write(open('/tmp/a').read())")
+    reply = lab.call()
+    lab.check("intact_audit_resumes", allowed(reply), reply)
+
+    # --- secret canaries across every observable output ---
+    total = lab.stats()["issued"]
+    corpus = "".join(lab.outputs)
+    for part in ("broker", "provider", "bao"):
+        logs = docker("logs", lab.name(part))
+        corpus += logs.stdout + logs.stderr
+    corpus += lab.py("broker", "print(open('/vol/audit/audit.jsonl').read());"
+                     "print(open('/vol/state/state.sqlite','rb').read())")
+    secrets = set(lab.tokens)
+    secrets.add(lab.py("broker", "print(open('/vol/broker/bao-token').read())"))
+    lab.check("scan_corpus_is_not_empty", "accepted" in corpus and len(lab.tokens) == total >= 3, len(corpus))
+    leaked = sum(value in corpus for value in secrets)
+    lab.check("no_issued_token_or_custody_token_in_outputs", not leaked and "PRIVATE KEY" not in corpus and "eyJ" not in corpus, leaked)
+
+
+def revision():
+    def git(*args):
+        return subprocess.run(("git", "-C", str(LAB)) + args, capture_output=True, text=True).stdout.strip()
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report", type=Path, help="write the JSON report to this file")
+    args = parser.parse_args()
+    lab = Lab()
+    error = None
+    try:
+        lab.up()
+        scenarios(lab)
+    except Exception as failure:  # Report, then clean up.
+        error = f"{type(failure).__name__}: {failure}"
+        print("ERROR", error, flush=True)
+        for part in ("broker", "bao", "provider"):
+            print(part, docker("logs", "--tail", "15", lab.name(part), check=False), flush=True)
+    finally:
+        lab.down()
+    failed = [k for k, v in lab.checks.items() if v != "PASS"]
+    report = {"revision": revision(), "custody_image": BAO_IMAGE,
+              "status": "FAIL" if failed or error else "PASS", "error": error,
+              "passed": len(lab.checks) - len(failed), "failed": failed,
+              "checks": lab.checks, "not_tested": NOT_TESTED}
+    if args.report:
+        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({k: report[k] for k in ("revision", "status", "passed", "failed", "error")}))
+    return 0 if report["status"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,166 @@
+"""Typed proxy broker. The provider token never leaves this process."""
+import json
+import os
+import time
+import uuid
+from datetime import datetime
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+from . import identity, policy
+from .audit import AuditLog
+from .common import Deny, JsonHandler, load_json
+from .issuer import Provider, Signer
+from .state import State
+
+MAX_TOKEN_SECONDS = 3600
+
+
+class Broker:
+    def __init__(self, registry, policy_doc, state, signer, provider, containment_path):
+        self.registry, self.policy, self.state = registry, policy_doc, state
+        self.signer, self.provider = signer, provider
+        self.containment_path = Path(containment_path)
+
+    def contained(self, principal):
+        try:
+            return principal in load_json(self.containment_path)["disabled_principals"]
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Deny("containment_unavailable", 503) from None
+
+    def handle(self, token, raw):
+        correlation = uuid.uuid4().hex
+        principal = None
+        try:
+            self.state.require_current()
+            binding, claims = identity.verify(token, raw, self.registry)
+            principal = binding["subject"]
+            if self.contained(principal):
+                raise Deny("principal_contained")
+            try:
+                request = json.loads(raw)
+            except ValueError:
+                raise Deny("invalid_request", 400) from None
+            # Replay check, budget check and consumption are one critical section.
+            with self.state.lock:
+                if self.state.seen(binding["issuer"], claims["jti"]):
+                    raise Deny("replayed_assertion", 409)
+                policy.parse_request(request)
+                permissions = policy.authorize(
+                    self.policy, binding, claims.get("task"), request,
+                    self.state.used(claims.get("task")), time.time())
+                self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
+                                   "jti": claims["jti"], "task": claims["task"], "principal": principal,
+                                   "operation": request["operation"], "repository_id": request["repository_id"],
+                                   "policy_version": self.policy["version"]})
+            return 200, self.execute(correlation, principal, claims["task"], request, permissions)
+        except Deny as denial:
+            try:
+                self.state.record({"event": "denied", "correlation": correlation,
+                                   "principal": principal, "reason": denial.reason})
+            except Deny as unrecorded:
+                # The refusal stands; quarantine and audit faults are only visible here.
+                print("unrecorded_denial", denial.reason, unrecorded.reason, flush=True)
+            return denial.status, {"decision": "deny", "reason": denial.reason, "correlation_id": correlation}
+
+    def execute(self, correlation, principal, task, request, permissions):
+        grant = {"event": "grant", "grant_id": correlation, "principal": principal, "task": task,
+                 "repository_id": request["repository_id"]}
+
+        def mark(state):
+            self.state.record(dict(grant, state=state))
+
+        app_jwt = self.signer.app_jwt()
+        mark("requested")  # Durable intent before any provider side effect.
+        try:
+            status, issued = self.provider.issue(app_jwt, request["repository_id"], permissions)
+        except OSError:
+            mark("unknown")  # A token may exist. Never retry blindly.
+            raise Deny("issuance_outcome_unknown", 502) from None
+        if status != 201:
+            mark("failed")
+            raise Deny("provider_refused", 502)
+        token = issued.get("token")
+        if not isinstance(token, str):
+            mark("unknown")
+            raise Deny("issuance_outcome_unknown", 502)
+        result, problem, revocation = None, None, None
+        try:
+            mark("issued")
+            expires = datetime.fromisoformat(issued["expires_at"].replace("Z", "+00:00")).timestamp()
+            if (issued.get("permissions") != permissions
+                    or [r["id"] for r in issued.get("repositories", [])] != [request["repository_id"]]
+                    or expires - time.time() > MAX_TOKEN_SECONDS + identity.CLOCK_SKEW):
+                raise Deny("provider_scope_mismatch", 502)
+            # Containment is re-read at execution time, not only at admission.
+            if self.contained(principal):
+                raise Deny("principal_contained")
+            status, result = self.provider.read(token, request)
+            if status != 200:
+                raise Deny("provider_read_failed", 502)
+        except Deny as denial:
+            problem = denial
+        except OSError:
+            problem = Deny("provider_read_failed", 502)
+        finally:
+            revocation = self.revoke(token, request)
+            mark(revocation)
+        if problem:
+            raise problem
+        return {"decision": "allow", "correlation_id": correlation, "result": result, "grant_state": revocation}
+
+    def revoke(self, token, request):
+        """Confirmed only with provider acknowledgement and a denied follow-up read."""
+        try:
+            status, _ = self.provider.revoke(token)
+            if status != 204:
+                return "revocation_unconfirmed"
+            status, _ = self.provider.read(token, request)
+        except OSError:
+            return "revocation_unconfirmed"
+        return "revoked_confirmed" if status == 401 else "revocation_unconfirmed"
+
+    def recover_open_grants(self):
+        """After a crash the token is gone, so an open grant has an unknown outcome."""
+        for row in self.state.open_grants():
+            self.state.record({"event": "grant", "grant_id": row["id"], "principal": row["principal"],
+                               "task": row["task"], "repository_id": row["repository_id"], "state": "unknown"})
+
+
+def serve(broker):
+    class Handler(JsonHandler):
+        def do_POST(self):
+            if self.path != "/v1/operations":
+                return self.reply(404, {"decision": "deny", "reason": "unknown_route"})
+            scheme, _, token = (self.headers.get("Authorization") or "").partition(" ")
+            try:
+                raw = self.body()
+                if scheme != "Bearer" or not token:
+                    raise Deny("missing_identity", 401)
+                self.reply(*broker.handle(token, raw))
+            except Deny as denial:
+                self.reply(denial.status, {"decision": "deny", "reason": denial.reason})
+            except Exception as error:  # Fail closed; exception text could carry payloads.
+                print("internal_error", type(error).__name__, flush=True)
+                self.reply(500, {"decision": "deny", "reason": "internal_error"})
+
+    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+
+
+def main():
+    audit = AuditLog("/vol/audit/audit.jsonl")
+    state = State("/vol/state/state.sqlite", audit, "/vol/control/checkpoint")
+    broker = Broker(
+        load_json("/vol/registry/registry.json"), load_json("/vol/registry/policy.json"), state,
+        Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()),
+        Provider(os.environ["PROVIDER_URL"]), "/vol/control/containment.json")
+    try:
+        state.require_current()
+        broker.recover_open_grants()
+    except Deny as denial:
+        print("startup_quarantine", denial.reason, flush=True)
+    serve(broker)
+
+
+if __name__ == "__main__":
+    main()
