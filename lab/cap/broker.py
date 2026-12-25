@@ -21,6 +21,9 @@ PROVIDER_CLOCK_SKEW = 60  # The provider computes expiry with its own clock.
 # Answers that establish the provider rejected the request before creating anything.
 DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 REVOKE_ATTEMPTS = 3
+# Waits before each repeat of the confirmation read: revocation may take a moment to apply at the provider.
+CONFIRM_DELAYS = (0.25, 0.5, 1, 2)
+CONFIRM_BUDGET = 6  # Seconds for all confirmation reads and waits together.
 DEFAULT_REQUESTS_PER_MINUTE = 600
 
 
@@ -163,7 +166,7 @@ class Broker:
     def revoke(self, token, request):
         """Confirmed only with provider acknowledgement and a denied follow-up read.
 
-        Revocation is idempotent, so a transport or server failure is retried. Issuance never is.
+        Revocation and reading are idempotent, so both are repeated a bounded number of times. Issuance never is.
         """
         for attempt in range(REVOKE_ATTEMPTS):
             try:
@@ -175,12 +178,25 @@ class Broker:
             if attempt + 1 < REVOKE_ATTEMPTS:
                 time.sleep(0.2 * 2 ** attempt)
         if status != 204:
+            print("revocation_unconfirmed revoke_status", status, flush=True)
             return "revocation_unconfirmed"
-        try:
-            status, _ = self.provider.read(token, request)
-        except OSError:
-            return "revocation_unconfirmed"
-        return "revoked_confirmed" if status == 401 else "revocation_unconfirmed"
+        seen = []
+        deadline = time.monotonic() + CONFIRM_BUDGET
+        for delay in (0, *CONFIRM_DELAYS):
+            if deadline - time.monotonic() <= delay:
+                break
+            time.sleep(delay)
+            try:
+                status, _ = self.provider.read(token, request, limit=deadline - time.monotonic())
+            except OSError:
+                status = None
+            seen.append(status)
+            if status == 401:
+                if len(seen) > 1:
+                    print("revocation_confirmed_late read_statuses", seen, flush=True)
+                return "revoked_confirmed"
+        print("revocation_unconfirmed read_statuses", seen, flush=True)
+        return "revocation_unconfirmed"
 
     def recover_open_grants(self):
         """After a crash the token is gone, so an open grant has an unknown outcome."""

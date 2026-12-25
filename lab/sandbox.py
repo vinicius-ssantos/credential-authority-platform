@@ -70,6 +70,11 @@ def scenarios(lab, config, pem):
     if "INCIDENT_write_succeeded" in probes:
         lab.check("INCIDENT_write_succeeded_revoke_app_key_now", False, probes)
 
+    # Status codes only: how long the provider took to apply each revocation.
+    lab.diagnostics = [line for line in docker("logs", lab.name("broker")).stdout.splitlines()
+                       if line.startswith("revocation_")]
+    print("\n".join(lab.diagnostics), flush=True)
+
     export = lab.py("broker", "from cap import custody;"
                     "t=open('/vol/broker/bao-token').read();"
                     "print(custody.call('GET','https://bao:8200/v1/transit/export/signing-key/cap-app',token=t)[0])")
@@ -135,7 +140,7 @@ def main():
     report = {"mode": "rehearsal" if args.rehearsal else "live-sandbox", "revision": revision(),
               "status": "FAIL" if failed or error else "PASS", "error": error,
               "passed": len(lab.checks) - len(failed), "failed": failed, "checks": lab.checks,
-              "not_tested": not_tested}
+              "not_tested": not_tested, "revocation_diagnostics": getattr(lab, "diagnostics", [])}
     if args.report:
         args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("mode", "revision", "status", "passed", "failed", "error")}))

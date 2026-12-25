@@ -29,6 +29,12 @@ class Handler(JsonHandler):
         grant = TOKENS.get(self.bearer())
         if not grant or grant["expires"] <= time.time():
             raise Deny("bad_credentials", 401)
+        if grant.get("stall"):
+            time.sleep(20)
+        if "reads_left" in grant:
+            if not grant["reads_left"]:
+                raise Deny("bad_credentials", 401)
+            grant["reads_left"] -= 1
         return grant
 
     def dispatch(self, method):
@@ -148,7 +154,12 @@ class Handler(JsonHandler):
         if FAULTS["revoke"] == "flaky":
             FAULTS["revoke"] = "ok"  # Fails once.
             raise Deny("unavailable", 503)
-        del TOKENS[self.bearer()]
+        if FAULTS["revoke"] == "lagging":
+            TOKENS[self.bearer()]["reads_left"] = 2  # Accepted a little longer, as a real provider may.
+        elif FAULTS["revoke"] == "hanging":
+            TOKENS[self.bearer()]["stall"] = True  # Later reads answer too late.
+        elif FAULTS["revoke"] != "ineffective":
+            del TOKENS[self.bearer()]
         STATS["revoked"] += 1
         return self.reply(204)
 
