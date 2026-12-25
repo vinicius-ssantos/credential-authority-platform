@@ -13,11 +13,12 @@ import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from . import identity
+from . import identity, policy
 from .audit import AuditLog
 from .common import Deny, load_json
 
 REGISTRY = "/vol/registry/registry.json"
+POLICY = "/vol/registry/policy.json"
 ADMINS = "/vol/admin/admins.json"
 ADMIN_AUDIT = "/vol/admin/audit.jsonl"
 AUDIENCE = "cap-lab-registrar"
@@ -43,20 +44,28 @@ def digest(registry):
     return hashlib.sha256(serialize(registry).encode()).hexdigest()
 
 
-def last_commit(audit_path):
-    commits = [e for e in AuditLog(audit_path).entries() if e["event"] == "registry_change"]
+def load_policy(path=POLICY):
+    try:
+        document = load_json(path)
+    except (OSError, ValueError):
+        raise Deny("policy_unavailable", 503) from None
+    return policy.validate(document)
+
+
+def last_commit(audit_path, kind="registry"):
+    commits = [e for e in AuditLog(audit_path).entries() if e["event"] == kind + "_change"]
     if not commits:
-        raise Deny("registry_unavailable", 503)
+        raise Deny(kind + "_unavailable", 503)
     return commits[-1]
 
 
-def require_committed(registry, audit_path=ADMIN_AUDIT):
-    """Only the registry the administrator last committed is usable, whatever a reader saw before."""
-    committed = last_commit(audit_path)
-    if registry["version"] < committed["version"]:
-        raise Deny("registry_rollback", 503)
-    if (registry["version"], digest(registry)) != (committed["version"], committed["digest"]):
-        raise Deny("registry_uncommitted", 503)
+def require_committed(document, audit_path=ADMIN_AUDIT, kind="registry"):
+    """Only what the administrator last committed is usable, whatever a reader saw before."""
+    committed = last_commit(audit_path, kind)
+    if document["version"] < committed["version"]:
+        raise Deny(kind + "_rollback", 503)
+    if (document["version"], digest(document)) != (committed["version"], committed["digest"]):
+        raise Deny(kind + "_uncommitted", 503)
 
 
 def write(registry, path=REGISTRY):
@@ -111,38 +120,48 @@ def apply_change(registry, change):
     return {"version": registry["version"] + 1, "bindings": bindings}
 
 
-def recommit(registry_path=REGISTRY, audit_path=ADMIN_AUDIT):
+def recommit(path=REGISTRY, audit_path=ADMIN_AUDIT, kind="registry"):
     """Rewrite the file from the last committed snapshot. It can only restore what was authorized."""
     with open(audit_path + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        committed = last_commit(audit_path)["registry"]
-        write(committed, registry_path)
+        committed = last_commit(audit_path, kind)[kind]
+        write(committed, path)
         return committed["version"]
 
 
-def register(token, raw, registry_path=REGISTRY, admins_path=ADMINS, audit_path=ADMIN_AUDIT):
+def register(token, raw, registry_path=REGISTRY, admins_path=ADMINS, audit_path=ADMIN_AUDIT,
+             policy_path=POLICY):
     """Authenticate the administrator, then apply one change."""
     # Replay check, version check, audit append and replacement are one section across processes.
     with open(audit_path + ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        return _register(token, raw, registry_path, admins_path, audit_path)
+        return _register(token, raw, registry_path, admins_path, audit_path, policy_path)
 
 
-def _register(token, raw, registry_path, admins_path, audit_path):
+def _register(token, raw, registry_path, admins_path, audit_path, policy_path):
     audit = AuditLog(audit_path)
     admins = load_json(admins_path)["admins"]
     admin, claims = identity.verify_assertion(token, raw, admins, AUDIENCE, TOKEN_TYPE)
     if any(e.get("jti") == claims["jti"] for e in audit.entries()):
         raise Deny("replayed_assertion", 409)
     change = json.loads(raw)
-    current = load(registry_path)
-    require_committed(current, audit_path)  # Never build on a restored or edited file.
-    updated = apply_change(current, change)
-    # Intent is durable before the registry changes; a failed audit write changes nothing.
-    audit.append({"event": "registry_change", "id": uuid.uuid4().hex, "admin": admin["subject"],
-                  "jti": claims["jti"], "action": change["action"], "subject": change["subject"],
-                  "version": updated["version"], "digest": digest(updated), "registry": updated})
-    write(updated, registry_path)
+    identities = load(registry_path)
+    require_committed(identities, audit_path)  # Never build on a restored or edited file.
+    if change.get("action") in ("grant_task", "revoke_task"):
+        kind, path = "policy", policy_path
+        current = load_policy(path)
+        require_committed(current, audit_path, kind)
+        updated = policy.apply_change(current, change, identities["bindings"], time.time())
+        subject = change.get("task_id") or change["task"]["id"]
+    else:
+        kind, path = "registry", registry_path
+        updated = apply_change(identities, change)
+        subject = change["subject"]
+    # Intent is durable before the file changes; a failed audit write changes nothing.
+    audit.append({"event": kind + "_change", "id": uuid.uuid4().hex, "admin": admin["subject"],
+                  "jti": claims["jti"], "action": change["action"], "subject": subject,
+                  "version": updated["version"], "digest": digest(updated), kind: updated})
+    write(updated, path)
     return updated["version"]
 
 
@@ -164,6 +183,8 @@ def main(argv):
             print(json.dumps({"refused": denial.reason}))
     elif argv[0] == "recommit":
         print(json.dumps({"version": recommit()}))
+    elif argv[0] == "recommit-policy":
+        print(json.dumps({"version": recommit(POLICY, kind="policy")}))
     else:
         raise SystemExit("unknown command")
 

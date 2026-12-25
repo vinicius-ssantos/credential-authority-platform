@@ -21,7 +21,8 @@ tree was dirty.
 Running against a private sandbox GitHub App is a separate, owner-only step: see [SANDBOX.md](SANDBOX.md).
 
 Identity is mTLS with a throwaway CA plus an assertion bound to the client certificate. A versioned
-registry is changed only through `cap.registry` with a separate administrator key.
+registry and the task policy are changed only through `cap.registry` with a separate administrator key.
+Operations are listed in `docs/security/provider-capability-catalog.md`.
 
 ## Parts
 
