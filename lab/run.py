@@ -132,11 +132,13 @@ class Lab:
             docker("network", "create", "--internal", self.name(network))
         for volume in VOLUMES:
             docker("volume", "create", self.name(volume))
-        docker("run", "--detach", "--name", self.name("bao"), "--network", self.name("backend"),
+        # Copied, not bind mounted: on a containerized runner the daemon cannot see checkout paths.
+        docker("create", "--name", self.name("bao"), "--network", self.name("backend"),
                "--network-alias", "bao", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--memory", "512m", "--volume", f"{self.name('bao')}:/openbao/file",
-               "--volume", f"{LAB / 'openbao.hcl'}:/lab/openbao.hcl:ro",
-               "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/lab/openbao.hcl")
+               "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/openbao.hcl")
+        docker("cp", str(LAB / "openbao.hcl"), self.name("bao") + ":/openbao.hcl")
+        docker("start", self.name("bao"))
         emulated = self.api_url.startswith("http://provider")
         if emulated:
             self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
