@@ -56,6 +56,18 @@ A restore brings back the authority the snapshot held, the signer token included
 quarantine until revocations since the snapshot are replayed and compromised keys replaced; that
 reconciliation is M2-03 and is NOT_TESTED. Losing the unseal share makes both node and backup unusable.
 
+## Incident drill: signing key compromised
+
+1. Contain the principal; the broker denies it.
+2. With the broker stopped, the recovery identity records the compromise in a ledger kept apart from custody
+   and broker state, rotates the key, retires the old version and replaces the public key at the provider.
+3. A restore of a snapshot taken before the incident is judged `compromised_key_restored`. Missing or
+   rolled-back ledger evidence also refuses. A snapshot taken afterwards is judged `key_current`.
+4. Containment is released by the operator only; the broker cannot write it.
+
+A verdict is evidence for the operator, never an automatic activation. Ledger and checkpoint belong to the
+same operator and host: rolling both back together is not detected.
+
 ## Limits to read before trusting a green run
 
 - The provider is an emulator written from the sandbox plan. Behavior of real GitHub is NOT_TESTED.

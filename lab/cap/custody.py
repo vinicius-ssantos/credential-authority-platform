@@ -7,10 +7,15 @@ import ssl
 import sys
 from pathlib import Path
 
-from .common import request_json
+from .audit import AuditLog
+from .common import Deny, request_json
 
 CA = "/vol/registry/custody-ca.crt"
 SNAPSHOT = "/vol/operator/custody.snapshot"
+# Incident evidence lives outside custody and broker state, so no snapshot can rewind it.
+LEDGER = "/vol/ledger/incidents.jsonl"
+LEDGER_CHECKPOINT = "/vol/control/incident-checkpoint"
+PUBLIC_KEY = "/vol/provider/app-public.pem"
 
 
 def context():
@@ -80,6 +85,51 @@ def snapshot(url):
     return {"bytes": len(data)}
 
 
+def note(event):
+    """Append incident evidence and advance the minimum checkpoint that readers require."""
+    entry = AuditLog(LEDGER).append(event)
+    Path(LEDGER_CHECKPOINT).write_text(f"{entry['seq']} {entry['hash']}", encoding="utf-8")
+
+
+def judge(signature, message):
+    """Say which key a restored node holds, using only the independent ledger."""
+    try:
+        entries = AuditLog(LEDGER).entries()
+        seq, digest = Path(LEDGER_CHECKPOINT).read_text(encoding="utf-8").split()
+        if len(entries) < int(seq) or entries[int(seq) - 1]["hash"] != digest:
+            return "evidence_rolled_back"
+    except (Deny, OSError, ValueError, IndexError):
+        return "evidence_unavailable"
+    if any(verifies(signature, message, e["public_key"]) for e in entries if e["event"] == "key_compromised"):
+        return "compromised_key_restored"
+    current = [e["public_key"] for e in entries if e["event"] in ("key_baseline", "key_replaced")]
+    return "key_current" if current and verifies(signature, message, current[-1]) else "unknown_key"
+
+
+def replace_key(url):
+    """Recovery authority path, without CAP: record, rotate, retire the old version, re-enroll."""
+    from .issuer import Signer
+    config = json.loads(Path("/vol/registry/provider.json").read_text())
+    signer = Signer(url, Path("/vol/broker/bao-token").read_text().strip(), config["app_id"], context())
+    stale = signer.app_jwt()  # Held only in memory: the negative control for the retired key.
+    old = Path(PUBLIC_KEY).read_text()
+    note({"event": "key_compromised", "public_key": old})
+    incident = Path("/vol/operator/incident-token").read_text()
+    for path, body in (("rotate", {}), ("config", {"min_encryption_version": 2, "min_decryption_version": 2})):
+        status, _ = call("POST", f"{url}/v1/transit/keys/cap-app/{path}", body, incident)
+        if status not in (200, 204):
+            raise SystemExit(f"custody: {path} returned {status}")
+    status, key = call("GET", url + "/v1/transit/keys/cap-app", token=incident)
+    new = key["data"]["keys"]["2"]["public_key"]
+    Path(PUBLIC_KEY).write_text(new)  # Stands for replacing the App key in provider settings.
+    note({"event": "key_replaced", "public_key": new})
+    status, _ = request_json(
+        "POST", f"{os.environ['PROVIDER_URL']}/app/installations/{config['installation_id']}/access_tokens",
+        {"repository_ids": [config.get("positive_repository_id", 1001)], "permissions": {"metadata": "read"}},
+        {"Authorization": "Bearer " + stale})
+    return {"old_key_status": status, "replaced": new != old}
+
+
 def restore(url, corrupt=False):
     """Restore into a fresh node on the quarantine network and prove what came back."""
     import time
@@ -118,15 +168,17 @@ def restore(url, corrupt=False):
     return {
         "temporary_root_valid": call("GET", url + "/v1/transit/keys/cap-app", token=temporary)[0] == 200,
         "snapshot_signer_token_valid": status == 200,
-        "key_matches": status == 200 and verifies(body["data"]["signature"], b"restore-drill"),
+        "key_matches": status == 200 and verifies(body["data"]["signature"], b"restore-drill",
+                                                  Path(PUBLIC_KEY).read_text()),
+        "verdict": judge(body["data"]["signature"], b"restore-drill") if status == 200 else "unknown_key",
     }
 
 
-def verifies(signature, message):
+def verifies(signature, message, pem):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import padding
-    public = serialization.load_pem_public_key(Path("/vol/provider/app-public.pem").read_bytes())
+    public = serialization.load_pem_public_key(pem.encode())
     try:
         public.verify(base64.b64decode(signature.rsplit(":", 1)[1]), message, padding.PKCS1v15(), hashes.SHA256())
     except InvalidSignature:
@@ -140,6 +192,15 @@ def main(argv):
         return print(json.dumps(pki(argv[1:])))
     if command == "snapshot":
         return print(json.dumps(snapshot(os.environ["BAO_URL"])))
+    if command == "judge-restored":
+        url, signer = os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()
+        status, body = call("POST", url + "/v1/transit/sign/cap-app/sha2-256",
+                            {"input": base64.b64encode(b"restore-drill").decode(),
+                             "signature_algorithm": "pkcs1v15"}, signer)
+        verdict = judge(body["data"]["signature"], b"restore-drill") if status == 200 else "unknown_key"
+        return print(json.dumps({"verdict": verdict}))
+    if command == "replace-key":
+        return print(json.dumps(replace_key(os.environ["BAO_URL"])))
     if command in ("restore", "restore-corrupt"):
         return print(json.dumps(restore(os.environ["BAO_URL"], command.endswith("corrupt"))))
     raise SystemExit("unknown command")

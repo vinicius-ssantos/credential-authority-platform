@@ -13,13 +13,15 @@ LAB = Path(__file__).resolve().parent
 BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
              "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
 VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control",
-           "admin", "adminkey", "bao", "restore")
+           "admin", "adminkey", "bao", "restore", "ledger")
 NOT_TESTED = [
     "Live GitHub App issuance, expiry and revocation (the provider is an emulator)",
     "TLS to the emulator; certificate revocation and rotation; an external PKI",
     "OIDC federation or a JWKS identity provider; clock failure",
     "Independence of operator, recovery, evidence and host (one operator, one Docker daemon)",
-    "Split unseal shares, auto-unseal or HSM, custody key rotation, custody audit device",
+    "Split unseal shares, auto-unseal or HSM, custody audit device",
+    "Loss of the audit log itself (it has no backup); outstanding provider grants after a key compromise",
+    "Ledger and its checkpoint rolled back together",
     "Off-host backup, backup encryption beyond the engine's own, restore on another host",
     "Provider token expiry by elapsed time",
     "Independent human review, dedicated security review and production qualification",
@@ -403,6 +405,8 @@ def scenarios(lab):
     reply = lab.call()
     lab.check("intact_audit_resumes", allowed(reply), reply)
 
+    incident_scenarios(lab)
+
     # --- secret canaries across every observable output ---
     total = lab.stats()["issued"]
     corpus = "".join(lab.outputs)
@@ -413,11 +417,78 @@ def scenarios(lab):
                      "print(open('/vol/state/state.sqlite','rb').read())")
     secrets = set(lab.tokens)
     secrets.add(lab.py("broker", "print(open('/vol/broker/bao-token').read())"))
-    for held in ("backup-token", "unseal-share"):
+    for held in ("backup-token", "incident-token", "unseal-share"):
         secrets.add(lab.tool([("operator", "ro")], "cap.registry_fixture", "secret", held).stdout.strip())
     lab.check("scan_corpus_is_not_empty", "accepted" in corpus and len(lab.tokens) == total >= 3, len(corpus))
     leaked = sum(value in corpus for value in secrets)
     lab.check("no_issued_token_or_custody_secret_in_outputs", not leaked and "PRIVATE KEY" not in corpus and "eyJ" not in corpus, leaked)
+
+
+def custody_tool(lab, command, url="https://bao:8200", network="backend", writes=()):
+    volumes = ("registry", "operator", "broker", "provider", "ledger", "control")
+    mounts = [(v, "rw" if v in ("operator", *writes) else "ro") for v in volumes]
+    result = lab.run("tool", [network], mounts, ["cap.custody", command], detach=False,
+                     extra=("--env", f"BAO_URL={url}", "--env", "PROVIDER_URL=http://provider:8081"))
+    lab.outputs.append(result.stdout + result.stderr)
+    return json.loads(result.stdout or "{}")
+
+
+def quarantine_restore(lab, command="restore"):
+    """A fresh node on the quarantine network; the caller removes the container."""
+    docker("rm", "--force", lab.name("bao-restore"), check=False)
+    docker("volume", "rm", "--force", lab.name("restore"))
+    docker("volume", "create", lab.name("restore"))
+    lab.custody_node("bao-restore", "quarantine", "restore", lab.pki)
+    time.sleep(3)  # The quarantine node has no peer to probe it from.
+    return custody_tool(lab, command, "https://bao-restore:8200", "quarantine")
+
+
+def incident_scenarios(lab):
+    """A signing key is compromised after the last backup: contain, replace, refuse the old restore."""
+    lab.check("drill_starts_healthy", allowed(lab.call()))
+    lab.check("custody_backup_before_incident", custody_tool(lab, "snapshot").get("bytes", 0) > 0)
+
+    declared = time.monotonic()
+    lab.recovery("contain", "agent-a")
+    lab.check("incident_containment_denies", denied(lab.call(), "principal_contained"))
+    contained = round(time.monotonic() - declared, 1)
+    lab.check("incident_containment_within_target", contained <= 60, contained)
+
+    docker("stop", lab.name("broker"))  # Recovery must not need CAP.
+    replaced = custody_tool(lab, "replace-key", writes=("provider", "ledger", "control"))
+    lab.check("recovery_replaces_key_without_cap", replaced.get("replaced") is True, replaced)
+    lab.check("retired_key_refused_by_provider", replaced.get("old_key_status") == 401, replaced)
+
+    restore_started = time.monotonic()
+    result = quarantine_restore(lab)
+    lab.check("restore_from_before_incident_is_refused",
+              result.get("verdict") == "compromised_key_restored", result)
+    restored = round(time.monotonic() - restore_started, 1)
+    lab.check("restore_verification_within_target", restored <= 1800, restored)
+
+    saved = lab.tool([("ledger", "ro")], "cap.registry_fixture", "ledger").stdout
+    for label, content, expected in (
+            ("rolled_back", saved.splitlines(True)[0], "evidence_rolled_back"),
+            ("unreadable", "{", "evidence_unavailable")):
+        lab.tool([("ledger", "rw")], "cap.registry_fixture", "ledger-write", content)
+        result = custody_tool(lab, "judge-restored", "https://bao-restore:8200", "quarantine")
+        lab.check(f"restore_with_{label}_evidence_refused", result.get("verdict") == expected, result)
+    lab.tool([("ledger", "rw")], "cap.registry_fixture", "ledger-write", saved)
+
+    lab.check("custody_backup_after_replacement", custody_tool(lab, "snapshot").get("bytes", 0) > 0)
+    result = quarantine_restore(lab)
+    lab.check("restore_after_replacement_matches_current_key", result.get("verdict") == "key_current", result)
+    docker("rm", "--force", lab.name("bao-restore"))
+
+    lab.restart_broker()
+    lab.check("containment_survives_recovery", denied(lab.call(), "principal_contained"))
+    blocked = lab.py("broker", "open_error=None\ntry:\n open('/vol/control/containment.json','w')\n"
+                     "except OSError:\n open_error='denied'\n"
+                     "import os\nprint(open_error, os.path.exists('/vol/ledger/incidents.jsonl'))")
+    lab.check("runtime_cannot_resume_itself", blocked == "denied False", blocked)
+    lab.recovery("release", "agent-a")
+    lab.check("scoped_resume_uses_replacement_key", allowed(lab.call()))
+    print(f"INFO containment_seconds={contained} restore_verification_seconds={restored}", flush=True)
 
 
 def custody_scenarios(lab):
@@ -431,23 +502,12 @@ def custody_scenarios(lab):
         "print(t(context=c.context()), t(context=ssl.create_default_context()), t(u='http://'+url[8:]))"]))
     lab.check("custody_tls_verified_only_with_its_ca", tls == "200 refused 400", tls)
 
-    def drill(command, url="https://bao:8200", network="backend"):
-        mounts = [("registry", "ro"), ("operator", "rw"), ("broker", "ro"), ("provider", "ro")]
-        result = lab.run("tool", [network], mounts, ["cap.custody", command], detach=False,
-                         extra=("--env", f"BAO_URL={url}"))
-        lab.outputs.append(result.stdout + result.stderr)
-        return json.loads(result.stdout or "{}")
-
     started = time.monotonic()
-    taken = drill("snapshot")
+    taken = custody_tool(lab, "snapshot")
     lab.check("custody_backup_taken_with_snapshot_only_token", taken.get("bytes", 0) > 0, taken)
     docker("network", "create", "--internal", lab.name("quarantine"))
     for command in ("restore-corrupt", "restore"):
-        docker("volume", "rm", "--force", lab.name("restore"))
-        docker("volume", "create", lab.name("restore"))
-        lab.custody_node("bao-restore", "quarantine", "restore", lab.pki)
-        time.sleep(3)  # The quarantine node has no peer to probe it from.
-        result = drill(command, "https://bao-restore:8200", "quarantine")
+        result = quarantine_restore(lab, command)
         if command == "restore-corrupt":
             lab.check("custody_truncated_backup_refused", "refused" in result, result)
         else:
