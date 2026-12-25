@@ -1,6 +1,6 @@
 # ADR 0006: Secret custody and typed proxy
 
-Status: Proposed
+Status: Accepted as design direction (2026-12-25, sole operator, automated review only).
 Date: 2026-11-27
 
 ## Context

@@ -1,6 +1,6 @@
 # ADR 0007: Independent release and recovery
 
-Status: Proposed
+Status: Accepted as design direction (2026-12-25, sole operator, automated review only). Independent release authority is required only at stage 3; see cap-independent-admission.
 Date: 2026-11-27
 
 ## Context

@@ -14,4 +14,4 @@ MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped p
 - [OpenSpec proposal](openspec/changes/bootstrap-cap-governance/proposal.md)
 - [References](docs/references.md)
 
-All decisions are proposed until validated and reviewed.
+Admission is staged for a sole operator; accepted design directions are not evidence of tested controls.

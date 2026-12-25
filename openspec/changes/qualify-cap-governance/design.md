@@ -18,3 +18,15 @@ GAP readiness and enrollment, independent operator identities/hosting, evidence-
 
 ## Non-privileged design experiments
 Use fixed synthetic fixture comparisons and a disposable local Git compare-and-swap test to validate contract expectations. Model flags are not verified external facts; a local Git writer can bypass the intended path. Keep these experiments in tests only with no admission API, and never promote their outcomes to operational qualification.
+
+## Revision 2026-12-25: sole-operator staging
+The decisions above require a separately operated authority. The project has one operator, the named
+candidate (GAP) is not operational and native branch protection is unavailable on the current plan, so
+the requirement cannot be met and blocks all implementation. It is replaced by the staged requirement
+in the spec. This RELAXES the rule for stages 1 and 2; #6 asked not to weaken protections, so the owner
+decides by integrating this change. No enforced control is removed, because none is in place today.
+Where this revision conflicts with earlier text or `docs/security/`, it prevails.
+
+Alternatives: keep the rule and stop at design (the MVP cannot progress); add a second person (not
+available); require native protection already at stage 1 (needs a paid plan or a public repository).
+Rollback: revert the merge; the previous requirement returns.
