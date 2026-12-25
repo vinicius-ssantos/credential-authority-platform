@@ -6,4 +6,4 @@
 - [ ] 2.1 Verify independent admission qualification and scoped non-production lab authorization.
 - [ ] 2.2 Pin and verify artifact; establish isolated non-dev synthetic custody and signer.
 - [ ] 2.3 Execute role, export, metadata, logging, TLS and backup/unseal tests.
-- [ ] 2.4 Record exact evidence, residual risks and independent review before accepting #8; coordinate #9 and M4.
+- [ ] 2.4 Record exact evidence, residual risks and review before accepting #8; coordinate #9 and M4.

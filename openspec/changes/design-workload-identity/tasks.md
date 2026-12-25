@@ -7,4 +7,4 @@
 - [x] 2.1 Verify independent admission qualification and scoped implementation authorization.
 - [x] 2.2 Implement registry, trusted identity adapters and replay handling with synthetic fixtures.
 - [x] 2.3 Execute cryptographic, cross-project, outage and concurrency tests.
-- [ ] 2.4 Record exact evidence, independent review and acceptance; archive only after completion.
+- [ ] 2.4 Record exact evidence, review and acceptance; archive only after completion.

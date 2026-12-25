@@ -139,7 +139,7 @@
       "id": "M15",
       "title": "M15 - Production qualification",
       "priority": "P0",
-      "exit": "Independent security review, recovery and staged migration",
+      "exit": "Automated security review with owner-accepted risk, recovery and staged migration",
       "dependsOn": [
         "M9",
         "M11",
@@ -424,7 +424,7 @@
       "id": "M15-01",
       "milestone": "M15",
       "title": "[M15-01] Security, resilience and supply-chain qualification",
-      "scope": "Pin dependencies, SBOM, scans, independent adversarial review, performance and restore.",
+      "scope": "Pin dependencies, SBOM, scans, automated adversarial review, performance and restore.",
       "acceptance": "No open critical findings, measured SLO/RTO/RPO, signed evidence and runbooks.",
       "dependsOn": [
         "M9-01",

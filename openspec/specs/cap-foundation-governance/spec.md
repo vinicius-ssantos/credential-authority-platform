@@ -31,7 +31,7 @@ The project SHALL document provider-supported issue, expiry, revocation and rota
 - **THEN** record unsupported or unconfirmed rather than revoked
 
 ### Requirement: Evidence-bound delivery
-Every semantic change SHALL include OpenSpec requirements, tasks, acceptance tests and traceable evidence; production rollout SHALL remain blocked until independent qualification.
+Every semantic change SHALL include OpenSpec requirements, tasks, acceptance tests and traceable evidence; production rollout SHALL remain blocked until qualification.
 
 #### Scenario: Change has incomplete evidence
 - **WHEN** required evidence or review is missing

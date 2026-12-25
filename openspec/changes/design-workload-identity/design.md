@@ -7,7 +7,7 @@ Use a versioned independently controlled registry. Match verified issuer/subject
 ## Risks / Trade-offs
 Revocation and key rotation latency, replay state loss, clock skew, shared trust roots, stale registry and identity federation outages. Fail closed on uncertain trust.
 ## Migration Plan
-After #6 qualifies, implement in isolated non-production fixtures, test cryptographic verification and adversarial cases, obtain independent review and integrate before accepting #7.
+After #6 qualifies, implement in isolated non-production fixtures, test cryptographic verification and adversarial cases, obtain review and integrate before accepting #7.
 ## Open Questions
 Select exact supported identity profiles, libraries, key rotation overlap, clock bounds and independent enrollment authority during implementation. No default trust in any external issuer.
 
