@@ -274,6 +274,7 @@ def scenarios(lab):
               and lab.stats()["issued"] == before + 1, replies)
 
     identity_scenarios(lab)
+    policy_scenarios(lab)
 
     # --- network and custody boundaries ---
     probe = ("import socket\ntry:\n socket.create_connection(('{}',{}),2);print('open')\n"
@@ -534,6 +535,65 @@ def custody_scenarios(lab):
             break
         time.sleep(0.5)
     lab.check("custody_returns_after_outage", allowed(reply), reply)
+
+
+def policy_scenarios(lab):
+    """Who may change authority, and what a change can never do."""
+    version = 1
+
+    def task(name, **changes):
+        return dict({"id": name, "principal": "agent-a", "project": "alpha", "environment": "lab",
+                     "operations": ["repo.read_metadata"], "repository_ids": [1001],
+                     "expires_at": int(time.time()) + 600, "max_operations": 5}, **changes)
+
+    def grant(value, **kwargs):
+        return lab.administer({"action": "grant_task", "task": value, "expected_version": version}, **kwargs)[0]
+
+    def use(name):
+        return lab.call(task=name, operation="repo.read_metadata")
+
+    lab.check("ungranted_task_denied", denied(use("task-granted"), "unknown_task"))
+    reply = grant(task("task-granted"), key="/vol/client/agent-a.pem", subject="operator")
+    lab.check("workload_cannot_grant_itself", reply == {"refused": "bad_signature"}, reply)
+    for label, value, reason in (
+            ("another_project", task("task-x", project="beta"), "unknown_principal"),
+            ("unenrolled_principal", task("task-x", principal="agent-z"), "unknown_principal"),
+            ("unknown_operation", task("task-x", operations=["repo.write_content"]), "invalid_change"),
+            ("wildcard_resource", task("task-x", repository_ids=["*"]), "invalid_change"),
+            ("unbounded_expiry", task("task-x", expires_at=2**40), "invalid_change"),
+            ("extra_field", task("task-x", permissions={"contents": "write"}), "invalid_change"),
+            ("reused_id", task("task-read"), "task_exists")):
+        reply = grant(value)
+        lab.check(f"grant_{label}_refused", reply == {"refused": reason}, reply)
+    reply = grant(task("task-granted"))
+    lab.check("administrator_grant_applies_without_restart",
+              reply == {"version": 2} and allowed(use("task-granted")), reply)
+    granted = lab.tool([("registry", "ro")], "cap.registry_fixture", "policy-read").stdout
+    reply, _ = lab.administer({"action": "revoke_task", "task_id": "task-granted", "expected_version": 2})
+    lab.check("revoked_task_denied", reply == {"version": 3} and denied(use("task-granted"), "task_revoked"), reply)
+    revoked = lab.tool([("registry", "ro")], "cap.registry_fixture", "policy-read").stdout
+
+    for label, content, reason in (
+            ("rollback", granted, "policy_rollback"),
+            ("hand_edit", revoked.replace('"revoked": true', '"revoked": false'), "policy_uncommitted"),
+            ("unknown_field", revoked.replace('"version": 3', '"version": 3, "allow_all": true'), "policy_unavailable"),
+            ("corrupt", "{", "policy_unavailable")):
+        lab.tool([("registry", "rw")], "cap.registry_fixture", "policy-write", content)
+        reply = use("task-granted")
+        lab.check(f"policy_{label}_denies", denied(reply, reason), reply)
+    repaired = lab.tool([("registry", "rw"), ("admin", "rw")], "cap.registry", "recommit-policy").stdout
+    lab.check("policy_recommit_restores_committed",
+              json.loads(repaired or "{}") == {"version": 3} and allowed(lab.call()), repaired)
+
+    # A provider refusal never leads to a second, wider request.
+    lab.fault(read="forbidden")
+    before = lab.stats()["issued"]
+    reply = lab.call()
+    stats = lab.stats()
+    lab.check("provider_403_is_not_escalated",
+              denied(reply, "provider_read_failed") and stats["issued"] == before + 1
+              and stats["last_scope"]["permissions"] == {"contents": "read", "metadata": "read"}, (reply, stats))
+    lab.fault(read="ok")
 
 
 def identity_scenarios(lab):

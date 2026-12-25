@@ -17,7 +17,7 @@ CONFIG = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONF
 IDS = sorted(int(k) for k in CONFIG["repositories"])
 REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
 TOKENS = {}
-FAULTS = {"issue": "ok", "revoke": "ok"}
+FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok"}
 STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None}
 
 
@@ -55,6 +55,8 @@ class Handler(JsonHandler):
         parts = self.path.strip("/").split("/", 4)
         grant = self.grant()
         repository = self.repository(parts, grant)
+        if FAULTS["read"] == "forbidden":
+            raise Deny("forbidden", 403)
         if len(parts) == 3:
             return self.reply(200, {"id": repository, "name": parts[2], "private": True})
         if grant["permissions"].get("contents") != "read" or parts[3:] != ["contents", "README.md"]:

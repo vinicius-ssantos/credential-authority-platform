@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 from cap.audit import AuditLog  # noqa: E402
 from cap.common import Deny  # noqa: E402
 from cap.issuer import Provider, typed_result  # noqa: E402
-from cap.policy import authorize, parse_request  # noqa: E402
+from cap.policy import CATALOG, apply_change, authorize, parse_request, validate  # noqa: E402
 from cap.state import State  # noqa: E402
 
 DENIED = {"event": "denied", "reason": "synthetic"}
@@ -95,6 +95,49 @@ class TypedResultTest(unittest.TestCase):
         for name in ("a/../b", "a/b/c", "a/b?x=1", "https://x/y"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 Provider("http://x", {"installation_id": 1, "repositories": {"1": name}})
+
+
+class PolicyAdministrationTest(unittest.TestCase):
+    task = {"id": "t1", "principal": "a", "project": "p", "environment": "lab", "operations": ["repo.read_metadata"],
+            "repository_ids": [1], "expires_at": 100, "max_operations": 1, "revoked": False}
+    bindings = [{"subject": "a", "project": "p", "environment": "lab", "enabled": True}]
+
+    def grant(self, now=50, version=1, **changes):
+        task = {k: v for k, v in dict(self.task, **changes).items() if k != "revoked"}
+        return apply_change({"version": 1, "tasks": []},
+                            {"action": "grant_task", "task": task, "expected_version": version}, self.bindings, now)
+
+    def refused(self, reason, **changes):
+        with self.assertRaises(Deny) as caught:
+            self.grant(**changes)
+        self.assertEqual(caught.exception.reason, reason)
+
+    def test_grant_is_bounded_to_enrolled_identity(self):
+        self.assertEqual(self.grant()["version"], 2)
+        self.refused("unknown_principal", environment="prod")
+        self.refused("invalid_change", now=100)
+        self.refused("invalid_change", operations=[])
+        self.refused("invalid_change", repository_ids=[True])
+        self.refused("stale_version", version=0)
+
+    def test_malformed_document_denies_everything(self):
+        for document in ({"version": 1}, {"version": 1, "tasks": [dict(self.task, extra=1)]},
+                         {"version": 1, "tasks": [self.task, self.task]}, []):
+            with self.assertRaises(Deny) as caught:
+                validate(document)
+            self.assertEqual(caught.exception.reason, "policy_unavailable")
+
+
+class CatalogTest(unittest.TestCase):
+    def test_every_operation_is_read_only_and_matches_the_requests_made(self):
+        calls = []
+        provider = Provider("http://provider", {"installation_id": 1, "repositories": {"1": "o/r"}})
+        provider._call = lambda method, path, bearer, body=None: calls.append((method, path))
+        for name, entry in CATALOG.items():
+            self.assertEqual(set(entry["permissions"].values()), {"read"}, name)
+            request = {"operation": name, "repository_id": 1, **{f: "README.md" for f in entry["fields"]}}
+            provider.read("t", request)
+        self.assertEqual(calls, [("GET", "/repos/o/r"), ("GET", "/repos/o/r/contents/README.md")])
 
 
 class PolicyTest(unittest.TestCase):

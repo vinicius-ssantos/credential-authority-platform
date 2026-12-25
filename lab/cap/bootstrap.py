@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.keywrap import aes_key_wrap_with_padding
 from . import custody
 from .audit import AuditLog
 from .issuer import LAB_CONFIG
+from .policy import validate
 from .registry import digest, serialize
 from .state import State
 
@@ -220,14 +221,17 @@ def enroll(pem=None):
     def task(name, operations, expires=3600, budget=1000, principal="agent-a"):
         return {"id": name, "principal": principal, "project": "beta" if principal == "agent-b" else "alpha",
                 "environment": "lab", "operations": operations, "repository_ids": [positive],
-                "expires_at": now + expires, "max_operations": budget}
+                "expires_at": now + expires, "max_operations": budget, "revoked": False}
 
     everything = ["repo.read_metadata", "repo.read_content"]
-    write("/vol/registry/policy.json", json.dumps({"version": "lab-1", "tasks": [
+    rules = validate({"version": 1, "tasks": [
         task("task-read", everything), task("task-metadata", ["repo.read_metadata"]),
         task("task-expired", everything, expires=-60), task("task-budget", everything, budget=1),
         task("task-beta", everything, principal="agent-b"),
-        task("task-new", everything, principal="agent-new")]}))
+        task("task-new", everything, principal="agent-new")]})
+    write("/vol/registry/policy.json", serialize(rules))
+    AuditLog("/vol/admin/audit.jsonl").append({"event": "policy_change", "admin": "enrollment", "jti": "-",
+                                              "version": 1, "digest": digest(rules), "policy": rules})
     write("/vol/control/containment.json", json.dumps({"disabled_principals": []}))
     write("/vol/control/checkpoint", "0 -")
     write("/vol/audit/audit.jsonl", "")

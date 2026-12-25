@@ -22,8 +22,8 @@ DEFINITIVE_REFUSALS = (400, 401, 403, 404, 422)
 
 
 class Broker:
-    def __init__(self, registry_path, policy_doc, state, signer, provider, containment_path):
-        self.registry_path, self.policy, self.state = registry_path, policy_doc, state
+    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path):
+        self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
 
@@ -42,6 +42,9 @@ class Broker:
             current = registry.load(self.registry_path)
             registry.require_committed(current)
             self.state.accept_registry(current["version"])
+            rules = registry.load_policy(self.policy_path)
+            registry.require_committed(rules, kind="policy")
+            self.state.accept_registry(rules["version"], "policy")
             binding, claims = identity.verify(token, raw, current, peer)
             principal = binding["subject"]
             if self.contained(principal):
@@ -56,12 +59,12 @@ class Broker:
                     raise Deny("replayed_assertion", 409)
                 policy.parse_request(request)
                 permissions = policy.authorize(
-                    self.policy, binding, claims.get("task"), request,
+                    rules, binding, claims.get("task"), request,
                     self.state.used(claims.get("task")), time.time())
                 self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
                                    "operation": request["operation"], "repository_id": request["repository_id"],
-                                   "policy_version": self.policy["version"]})
+                                   "policy_version": rules["version"], "policy_digest": registry.digest(rules)})
             return 200, self.execute(correlation, principal, claims["task"], request, permissions)
         except Deny as denial:
             try:
@@ -189,7 +192,7 @@ def main():
     state = State("/vol/state/state.sqlite", audit, "/vol/control/checkpoint")
     config = load_json("/vol/registry/provider.json")
     broker = Broker(
-        registry.REGISTRY, load_json("/vol/registry/policy.json"), state,
+        registry.REGISTRY, registry.POLICY, state,
         Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"],
                custody.context()),
         Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json")

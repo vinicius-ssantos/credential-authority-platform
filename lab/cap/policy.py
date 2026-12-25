@@ -9,6 +9,64 @@ CATALOG = {
     "repo.read_content": {"permissions": {"contents": "read", "metadata": "read"}, "fields": {"path"}},
 }
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
+_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
+               "max_operations", "revoked"}
+MAX_GRANT_SECONDS = 24 * 3600
+MAX_OPERATIONS = 1000
+
+
+def valid_task(task):
+    """Exact shape only: an unknown field or wildcard never widens anything, it invalidates."""
+    return (isinstance(task, dict) and set(task) == TASK_FIELDS
+            and all(isinstance(task[k], str) and _NAME.fullmatch(task[k])
+                    for k in ("id", "principal", "project", "environment"))
+            and isinstance(task["operations"], list) and task["operations"]
+            and all(isinstance(o, str) and o in CATALOG for o in task["operations"])
+            and isinstance(task["repository_ids"], list) and task["repository_ids"]
+            and all(type(r) is int and r > 0 for r in task["repository_ids"])
+            and type(task["expires_at"]) is int and type(task["revoked"]) is bool
+            and type(task["max_operations"]) is int and 0 <= task["max_operations"] <= MAX_OPERATIONS)
+
+
+def validate(document):
+    """Return the policy document or deny all use of it."""
+    try:
+        if (set(document) != {"version", "tasks"} or type(document["version"]) is not int
+                or not all(valid_task(t) for t in document["tasks"])
+                or len({t["id"] for t in document["tasks"]}) != len(document["tasks"])):
+            raise ValueError
+    except (TypeError, ValueError, KeyError):
+        raise Deny("policy_unavailable", 503) from None
+    return document
+
+
+def apply_change(document, change, bindings, now):
+    """Return the next policy. Only tasks can be granted or revoked, only for enrolled identities."""
+    if change.get("expected_version") != document["version"]:
+        raise Deny("stale_version", 409)
+    tasks = [dict(t) for t in document["tasks"]]
+    action = change.get("action")
+    if action == "grant_task":
+        task = change.get("task")
+        if not isinstance(task, dict) or "revoked" in task or not valid_task(dict(task, revoked=False)):
+            raise Deny("invalid_change", 400)
+        if any(t["id"] == task["id"] for t in tasks):
+            raise Deny("task_exists", 409)  # An id is never reused: budgets and history stay bound to it.
+        if not any(b["enabled"] and (b["subject"], b["project"], b["environment"]) ==
+                   (task["principal"], task["project"], task["environment"]) for b in bindings):
+            raise Deny("unknown_principal", 403)
+        if not now < task["expires_at"] <= now + MAX_GRANT_SECONDS:
+            raise Deny("invalid_change", 400)
+        tasks.append(dict(task, revoked=False))
+    elif action == "revoke_task":
+        found = [t for t in tasks if t["id"] == change.get("task_id")]
+        if len(found) != 1:
+            raise Deny("unknown_task", 404)
+        found[0]["revoked"] = True
+    else:
+        raise Deny("unknown_action", 400)
+    return {"version": document["version"] + 1, "tasks": tasks}
 
 
 def parse_request(request):
@@ -38,6 +96,8 @@ def authorize(policy, binding, task_id, request, used, now):
     if (task["principal"], task["project"], task["environment"]) != (
             binding["subject"], binding["project"], binding["environment"]):
         raise Deny("task_not_delegated")
+    if task.get("revoked"):
+        raise Deny("task_revoked")
     if now >= task["expires_at"]:
         raise Deny("task_expired")
     if request["operation"] not in task["operations"]:
