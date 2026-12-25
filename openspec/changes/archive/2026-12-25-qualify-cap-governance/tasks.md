@@ -10,6 +10,6 @@
 - [x] 2.1 Record that no separately operated authority exists and that one operator cannot provide one.
 - [x] 2.2 Define the stages and their requirements. Effective only when the owner integrates this change.
 - [x] 2.3 Record ADR dispositions.
-- [ ] 2.4 Verify post-merge CI, then close #6 and archive this change.
+- [x] 2.4 Verify post-merge CI, then close #6 and archive this change. PR #46 head `a71dcea` integrated by the owner as `241c33b` (same tree); post-merge run 51794146344 PASS. Review was automated only.
 
 Not executed and not claimed: the GOV-01 to GOV-12 operational tests. They belong to stage 3 and M15.

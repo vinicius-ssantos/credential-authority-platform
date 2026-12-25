@@ -1,6 +1,6 @@
 # Credential Authority Platform (CAP)
 
-Status: Discovery / pre-implementation. Private, self-hosted, multi-project and multi-provider identity and credential governance for autonomous engineering. Providers remain authoritative issuers. Prefer federation and short-lived credentials; no universal master token.
+Status: M0 and M1 accepted; synthetic lab only, no real credentials. Private, self-hosted, multi-project and multi-provider identity and credential governance for autonomous engineering. Providers remain authoritative issuers. Prefer federation and short-lived credentials; no universal master token.
 
 MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped policy, lifecycle, typed proxy, audit and independent recovery. Later: ecosystem integration, other providers, discovery, drift, recommendations and exception-oriented UI. No real credentials or production migration during discovery.
 
@@ -11,7 +11,7 @@ MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped p
 - [GitHub tracking](docs/github-tracking.md)
 - [ADRs](docs/adr/README.md)
 - [Threat model](docs/security/threat-model.md)
-- [OpenSpec proposal](openspec/changes/bootstrap-cap-governance/proposal.md)
+- [OpenSpec proposal](openspec/changes/archive/2026-12-25-bootstrap-cap-governance/proposal.md)
 - [References](docs/references.md)
 
 Admission is staged for a sole operator; accepted design directions are not evidence of tested controls.
