@@ -576,6 +576,14 @@ def contract_scenarios(lab):
     lab.check("contract_revocation_retries_are_bounded",
               reply["body"].get("grant_state") == "revocation_unconfirmed"
               and lab.stats()["revoke_attempts"] == before + 3, reply)
+    lab.fault(revoke="lagging")
+    reply = lab.call()
+    lab.check("contract_revocation_propagation_delay_confirmed",
+              allowed(reply) and reply["body"].get("grant_state") == "revoked_confirmed", reply)
+    lab.fault(revoke="ineffective")
+    reply = lab.call()
+    lab.check("contract_token_still_accepted_is_never_confirmed",
+              reply["body"].get("grant_state") == "revocation_unconfirmed", reply)
     lab.fault(revoke="ok")
 
 
