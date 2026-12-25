@@ -61,7 +61,7 @@ def scenarios(lab, config, pem):
     mounts = [("registry", "ro"), ("broker", "ro")]
     networks = ["backend"] + (["egress"] if lab.egress else [])
     result = lab.run("probe", networks, mounts, ["cap.probe"], detach=False, extra=(
-        "--env", "BAO_URL=http://bao:8200", "--env", f"PROVIDER_URL={lab.api_url}"))
+        "--env", "BAO_URL=https://bao:8200", "--env", f"PROVIDER_URL={lab.api_url}"))
     lab.outputs.append(result.stdout + result.stderr)
     probes = json.loads(result.stdout or "{}")
     for name in ("issued", "positive_control_read", "negative_repository_denied", "write_refused",
@@ -70,9 +70,9 @@ def scenarios(lab, config, pem):
     if "INCIDENT_write_succeeded" in probes:
         lab.check("INCIDENT_write_succeeded_revoke_app_key_now", False, probes)
 
-    export = lab.py("broker", "from cap.common import request_json;"
-                    "t={'X-Vault-Token':open('/vol/broker/bao-token').read()};"
-                    "print(request_json('GET','http://bao:8200/v1/transit/export/signing-key/cap-app',None,t)[0])")
+    export = lab.py("broker", "from cap import custody;"
+                    "t=open('/vol/broker/bao-token').read();"
+                    "print(custody.call('GET','https://bao:8200/v1/transit/export/signing-key/cap-app',token=t)[0])")
     lab.check("GH11_custody_refuses_key_export", export == "403", export)
 
     corpus = "".join(lab.outputs)

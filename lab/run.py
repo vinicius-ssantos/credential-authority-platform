@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -12,13 +13,14 @@ LAB = Path(__file__).resolve().parent
 BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
              "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
 VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control",
-           "admin", "adminkey", "bao")
+           "admin", "adminkey", "bao", "restore")
 NOT_TESTED = [
     "Live GitHub App issuance, expiry and revocation (the provider is an emulator)",
-    "TLS to custody and to the emulator; certificate revocation and rotation; an external PKI",
+    "TLS to the emulator; certificate revocation and rotation; an external PKI",
     "OIDC federation or a JWKS identity provider; clock failure",
     "Independence of operator, recovery, evidence and host (one operator, one Docker daemon)",
-    "Custody backup/restore, split unseal shares, custody key rotation",
+    "Split unseal shares, auto-unseal or HSM, custody key rotation, custody audit device",
+    "Off-host backup, backup encryption beyond the engine's own, restore on another host",
     "Provider token expiry by elapsed time",
     "Independent human review, dedicated security review and production qualification",
 ]
@@ -40,6 +42,7 @@ class Lab:
         self.checks = {}
         self.outputs = []
         self.tokens = set()
+        self.custody_ca = ""
 
     def name(self, part):
         return f"{self.id}-{part}"
@@ -74,9 +77,9 @@ class Lab:
         return docker("exec", self.name(part), "python", "-c", code, check=check).stdout.strip()
 
     def bootstrap(self, action, stdin=None):
-        every = [(v, "rw") for v in VOLUMES if v != "bao"]
+        every = [(v, "rw") for v in VOLUMES if v not in ("bao", "restore")]
         result = self.run("bootstrap", ["backend"], every, ["cap.bootstrap", action], detach=False,
-                          extra=self.environment, stdin=stdin)
+                          extra=[*self.environment, "--env", "CAP_CUSTODY_CA=" + self.custody_ca], stdin=stdin)
         if result.returncode:
             raise RuntimeError("bootstrap failed: " + result.stderr[-600:])
 
@@ -142,6 +145,26 @@ class Lab:
                        check=True, timeout=300)
         docker("build", "--quiet", "--tag", self.image, str(LAB))
 
+    def custody_node(self, part, network, volume, pki):
+        """An OpenBao server with TLS. Files are copied, not mounted: see the runner note below."""
+        docker("create", "--name", self.name(part), "--network", self.name(network),
+               "--network-alias", part, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+               "--memory", "512m", "--volume", f"{self.name(volume)}:/openbao/file",
+               "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/openbao.hcl")
+        with tempfile.TemporaryDirectory() as staging:
+            for file, text in (("openbao.hcl", (LAB / "openbao.hcl").read_text()),
+                               ("tls.crt", pki["cert"]), ("tls.key", pki["key"])):
+                target = Path(staging) / file
+                target.write_text(text)
+                target.chmod(0o644)  # Throwaway server key, readable by the image's own user.
+                docker("cp", str(target), f"{self.name(part)}:/{file}")
+        docker("start", self.name(part))
+
+    def custody_pki(self):
+        result = docker("run", "--rm", "--network", "none", self.image,
+                        "python", "-m", "cap.custody", "pki", "bao", "bao-restore")
+        return json.loads(result.stdout)
+
     def up(self):
         if not docker("image", "inspect", self.image, check=False).returncode == 0:
             self.build()
@@ -151,13 +174,10 @@ class Lab:
             docker("network", "create", "--internal", self.name(network))
         for volume in VOLUMES:
             docker("volume", "create", self.name(volume))
+        self.pki = self.custody_pki()
+        self.custody_ca = self.pki["ca"]
         # Copied, not bind mounted: on a containerized runner the daemon cannot see checkout paths.
-        docker("create", "--name", self.name("bao"), "--network", self.name("backend"),
-               "--network-alias", "bao", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-               "--memory", "512m", "--volume", f"{self.name('bao')}:/openbao/file",
-               "--entrypoint", "bao", BAO_IMAGE, "server", "-config=/openbao.hcl")
-        docker("cp", str(LAB / "openbao.hcl"), self.name("bao") + ":/openbao.hcl")
-        docker("start", self.name("bao"))
+        self.custody_node("bao", "backend", "bao", self.pki)
         emulated = self.api_url.startswith("http://provider")
         if emulated:
             self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
@@ -165,7 +185,7 @@ class Lab:
         self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
                  [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
                   ("admin", "ro")],
-                 ["cap.broker"], extra=("--env", "BAO_URL=http://bao:8200",
+                 ["cap.broker"], extra=("--env", "BAO_URL=https://bao:8200",
                                         "--env", f"PROVIDER_URL={self.api_url}"))
         # The client only sleeps; scenarios are exec'd into it.
         self.run("client", ["ingress"], [("client", "ro")], ["http.server", "9", "--bind", "127.0.0.1",
@@ -179,11 +199,11 @@ class Lab:
         self.wait_port("client", "broker", 8080)
 
     def down(self):
-        for part in ("client", "broker", "provider", "bao", "bootstrap", "recovery", "probe", "tool"):
+        for part in ("client", "broker", "provider", "bao", "bao-restore", "bootstrap", "recovery", "probe", "tool"):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in VOLUMES:
             docker("volume", "rm", "--force", self.name(volume), check=False)
-        for network in ("ingress", "backend", "egress"):
+        for network in ("ingress", "backend", "egress", "quarantine"):
             docker("network", "rm", self.name(network), check=False)
         docker("image", "rm", "--force", self.image, check=False)
         left = [docker(kind, "ls", *flags, "--filter", f"name={self.id}", "--quiet").stdout.strip()
@@ -264,17 +284,28 @@ def scenarios(lab):
         observed = lab.py(part, probe.format(host, port))
         lab.check(label, observed == expected, observed)
     custody = json.loads(lab.py("broker", "\n".join([
-        "import json", "from cap.common import request_json",
+        "import json", "from cap import custody as c",
         "t={'X-Vault-Token':open('/vol/broker/bao-token').read()}",
-        "def s(m,p,b=None): return request_json(m,'http://bao:8200/v1/'+p,b,t)[0]",
-        "print(json.dumps({'sign':s('POST','transit/sign/cap-app/sha2-256',{'input':'c3ludGhldGlj'}),",
+        "def s(m,p,b=None): return c.call(m,'https://bao:8200/v1/'+p,b,t['X-Vault-Token'])[0]",
+        "ok={'input':'c3ludGhldGlj','signature_algorithm':'pkcs1v15'}",
+        "sign='transit/sign/cap-app/sha2-256'",
+        "print(json.dumps({'sign':s('POST',sign,ok),",
+        "'pss':s('POST',sign,dict(ok,signature_algorithm='pss')),",
+        "'algorithm_omitted':s('POST',sign,{'input':'c3ludGhldGlj'}),",
+        "'prehashed':s('POST',sign,dict(ok,prehashed=True)),",
+        "'batch':s('POST',sign,dict(ok,batch_input=[{'input':'c3ludGhldGlj'}])),",
+        "'other_hash':s('POST','transit/sign/cap-app/sha1',ok),",
+        "'other_environment':s('POST','transit/sign/cap-app-staging/sha2-256',ok),",
+        "'snapshot':s('GET','sys/storage/raft/snapshot'),",
         "'read_key':s('GET','transit/keys/cap-app'),",
         "'export':s('GET','transit/export/signing-key/cap-app'),",
-        "'other_key':s('POST','transit/sign/other/sha2-256',{'input':'c3ludGhldGlj'}),",
+        "'other_key':s('POST','transit/sign/other/sha2-256',ok),",
         "'policy':s('PUT','sys/policies/acl/cap-signer',{'policy':'x'}),",
         "'new_token':s('POST','auth/token/create',{})}))"])))
     lab.check("custody_signer_can_sign", custody.pop("sign") == 200)
     lab.check("custody_signer_can_do_nothing_else", all(v == 403 for v in custody.values()), custody)
+
+    custody_scenarios(lab)
 
     # --- provider faults ---
     lab.fault(issue="excess")
@@ -382,9 +413,67 @@ def scenarios(lab):
                      "print(open('/vol/state/state.sqlite','rb').read())")
     secrets = set(lab.tokens)
     secrets.add(lab.py("broker", "print(open('/vol/broker/bao-token').read())"))
+    for held in ("backup-token", "unseal-share"):
+        secrets.add(lab.tool([("operator", "ro")], "cap.registry_fixture", "secret", held).stdout.strip())
     lab.check("scan_corpus_is_not_empty", "accepted" in corpus and len(lab.tokens) == total >= 3, len(corpus))
     leaked = sum(value in corpus for value in secrets)
-    lab.check("no_issued_token_or_custody_token_in_outputs", not leaked and "PRIVATE KEY" not in corpus and "eyJ" not in corpus, leaked)
+    lab.check("no_issued_token_or_custody_secret_in_outputs", not leaked and "PRIVATE KEY" not in corpus and "eyJ" not in corpus, leaked)
+
+
+def custody_scenarios(lab):
+    """Custody transport, seal dependency and an isolated restore of its backup."""
+    tls = lab.py("broker", "\n".join([
+        "import ssl", "from cap import custody as c", "from cap.common import request_json",
+        "url='https://bao:8200/v1/sys/seal-status'",
+        "def t(**kw):",
+        "  try: return str(request_json('GET',kw.pop('u',url),**kw)[0])",
+        "  except OSError: return 'refused'",
+        "print(t(context=c.context()), t(context=ssl.create_default_context()), t(u='http://'+url[8:]))"]))
+    lab.check("custody_tls_verified_only_with_its_ca", tls == "200 refused 400", tls)
+
+    def drill(command, url="https://bao:8200", network="backend"):
+        mounts = [("registry", "ro"), ("operator", "rw"), ("broker", "ro"), ("provider", "ro")]
+        result = lab.run("tool", [network], mounts, ["cap.custody", command], detach=False,
+                         extra=("--env", f"BAO_URL={url}"))
+        lab.outputs.append(result.stdout + result.stderr)
+        return json.loads(result.stdout or "{}")
+
+    started = time.monotonic()
+    taken = drill("snapshot")
+    lab.check("custody_backup_taken_with_snapshot_only_token", taken.get("bytes", 0) > 0, taken)
+    docker("network", "create", "--internal", lab.name("quarantine"))
+    for command in ("restore-corrupt", "restore"):
+        docker("volume", "rm", "--force", lab.name("restore"))
+        docker("volume", "create", lab.name("restore"))
+        lab.custody_node("bao-restore", "quarantine", "restore", lab.pki)
+        time.sleep(3)  # The quarantine node has no peer to probe it from.
+        result = drill(command, "https://bao-restore:8200", "quarantine")
+        if command == "restore-corrupt":
+            lab.check("custody_truncated_backup_refused", "refused" in result, result)
+        else:
+            seconds = round(time.monotonic() - started, 1)
+            lab.check("custody_restore_recovers_the_same_key", result.get("key_matches") is True, result)
+            lab.check("custody_restore_discards_temporary_root", result.get("temporary_root_valid") is False, result)
+            # A backup brings back the authority it held, which is why restores stay quarantined.
+            lab.check("custody_restore_revives_snapshot_tokens", result.get("snapshot_signer_token_valid") is True,
+                      result)
+            observed = lab.py("broker", "import socket\ntry:\n socket.create_connection(('bao-restore',8200),2);"
+                              "print('open')\nexcept OSError:\n print('closed')")
+            lab.check("custody_restored_node_unreachable_by_broker", observed == "closed", observed)
+            print(f"INFO custody backup-to-verified-restore seconds={seconds}", flush=True)
+        docker("rm", "--force", lab.name("bao-restore"))
+
+    docker("stop", lab.name("bao"))
+    lab.check("custody_outage_denies", denied(lab.call(), "custody_unavailable"))
+    docker("start", lab.name("bao"))
+    lab.wait_port("broker", "bao", 8200)
+    lab.bootstrap("unseal")
+    for _ in range(20):
+        reply = lab.call()
+        if allowed(reply):
+            break
+        time.sleep(0.5)
+    lab.check("custody_returns_after_outage", allowed(reply), reply)
 
 
 def identity_scenarios(lab):

@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 
+from . import custody
 from .common import load_json
 from .issuer import Provider, Signer
 
@@ -12,7 +13,8 @@ def main():
     provider = Provider(os.environ["PROVIDER_URL"], config)
     positive = config["positive_repository_id"]
     negative = next(i for i in provider.repositories if i != positive)
-    signer = Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"])
+    signer = Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"],
+                    custody.context())
     status, issued = provider.issue(signer.app_jwt(), positive, {"contents": "read", "metadata": "read"})
     results = {"issued": status == 201}
     if status != 201:

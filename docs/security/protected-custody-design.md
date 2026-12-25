@@ -33,6 +33,23 @@ After #6 and explicit lab scope approval, verify pinned artifact/provenance and 
 
 Sources: OpenBao storage https://openbao.org/docs/concepts/storage/ ; seal https://openbao.org/docs/concepts/seal/ ; integrated storage https://openbao.org/docs/concepts/integrated-storage/ . Verify pinned-version behavior before implementation. M0 evidence: docs/discovery/credential-backends.md.
 
+## Synthetic implementation (stage 1)
+
+Run by `python3 -B lab/run.py`; see `lab/README.md`. One operator and one Docker daemon: no independence.
+
+| ID | Lab result |
+|---|---|
+| VAULT-01 | Pinned non-dev node, TLS verified only with its one-run CA, internal networks. Image provenance beyond the digest is not verified. |
+| VAULT-02 | Root token revoked after enrollment and shown unusable. Independent recovery custody: NOT_TESTED. |
+| VAULT-03 | Lab signer succeeds; other environment's key, other hash, PSS, omitted algorithm, prehashed and batch input are not allowed. Signing purpose is enforced by broker code only. |
+| VAULT-04 | Export, key read, policy change, token creation and snapshot denied to the signer. |
+| VAULT-05 | Signer token, backup token, unseal share and issued tokens absent from logs, audit, state and outputs. |
+| VAULT-06 | Sealed and stopped custody deny; unseal resumes. |
+| VAULT-07 | Snapshot restored into an isolated node with the original share; key matches; truncated snapshot refused. Reconciling revocations made after the snapshot: NOT_TESTED (#9). |
+| VAULT-08 | Outage and seal deny, with no fallback. |
+| VAULT-09 | Containers, volumes, networks and image removed. |
+| VAULT-10 | RSA import is exercised by the sandbox rehearsal; real GitHub acceptance is NOT_TESTED (M4). |
+
 ## Integrated design evidence
 
 PR #39 exact head 53eea37d7777f87708588f1cf710432c4506fd88 received [Codex code review without findings](https://github.com/vinicius-ssantos/credential-authority-platform/pull/39#issuecomment-7345737696) and [CI PASS](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46883509920). Merge 8f2de7a1beaab3fb365597cf456782cfe75ec665 passed [post-merge CI](https://github.com/vinicius-ssantos/credential-authority-platform/actions/runs/46885596744). Existing tests 23/23, strict OpenSpec 8/8. Design review only; all new operational test cases remain NOT RUN, and issue #6 remains a prerequisite.
