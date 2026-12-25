@@ -28,8 +28,9 @@ CAP SHALL gate work by the authority it can reach and record that no independent
 - **THEN** only the owner integrates it, and no agent integrates it
 
 #### Scenario: Developer controls its own qualification
-- **WHEN** the candidate developer, untrusted runner or CAP runtime can modify the enforcing policy, signing authority, qualified ref or independent evidence
+- **WHEN** at stage 3 the candidate developer, untrusted runner or CAP runtime can modify the enforcing policy, signing authority, qualified ref or independent evidence
 - **THEN** qualification SHALL fail and admission SHALL be denied
+- **AND** at stages 1 and 2, where this control is not available, records SHALL state its absence instead of denying on it
 
 ### Requirement: Residual risk of a single operator
 Records SHALL state that an owner error or a compromised owner account is not caught by a second person. M15 independent security review SHALL remain required for production and SHALL NOT be satisfied by the owner or an agent.
@@ -50,14 +51,14 @@ At stage 3 the enforcing boundary SHALL verify candidate identity, trusted polic
 - **THEN** deny reuse and reconcile actual state without retrying blindly or permitting direct-push fallback
 
 ### Requirement: Independent recovery and qualification evidence
-The admission authority SHALL remain independently recoverable, deny during uncertain state and produce evidence from negative and positive enforcement tests before stage 3.
+Before stage 3 is permitted, the enforcing boundary SHALL be independently recoverable, deny during uncertain state and produce evidence from negative and positive enforcement tests.
 
 #### Scenario: Authority or evidence anchor is unavailable
-- **WHEN** the independent authority, trusted policy, evidence anchor or recovery state is unavailable or inconsistent
+- **WHEN** at stage 3 the enforcing boundary, trusted policy, evidence anchor or recovery state is unavailable or inconsistent
 - **THEN** deny protected admission, retain NO_GO, and recover without relying solely on CAP-issued credentials
 
 #### Scenario: Qualification is incomplete
-- **WHEN** enforcement tests, isolation, recovery, exact evidence or independent review remain missing
+- **WHEN** enforcement tests, isolation, recovery, exact evidence or independent review required by stage 3 or production remain missing
 - **THEN** mark stage 3 and production NO_GO
 
 #### Scenario: Synthetic contract experiment passes
