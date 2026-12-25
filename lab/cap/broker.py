@@ -9,7 +9,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from . import identity, policy, registry
+from . import custody, identity, policy, registry
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json
 from .issuer import Provider, Signer, typed_result
@@ -190,7 +190,8 @@ def main():
     config = load_json("/vol/registry/provider.json")
     broker = Broker(
         registry.REGISTRY, load_json("/vol/registry/policy.json"), state,
-        Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"]),
+        Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"],
+               custody.context()),
         Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json")
     try:
         state.require_current()

@@ -45,18 +45,30 @@ One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recover
 5. The broker verifies the returned scope, reads, revokes and confirms that the token no longer reads.
    The caller receives the result, never a token.
 
+## Custody backup and unseal
+
+The broker's token signs with `cap-app` only, RSA PKCS#1 v1.5 over SHA-256; `cap-app-staging` exists and is
+denied. The drill takes a raft snapshot with a token that can do nothing else, restores it into a second
+node on a separate network the broker cannot reach, unseals it with the **original** share and checks that
+the key still verifies. A truncated snapshot is refused.
+
+A restore brings back the authority the snapshot held, the signer token included. Keep a restored node in
+quarantine until revocations since the snapshot are replayed and compromised keys replaced; that
+reconciliation is M2-03 and is NOT_TESTED. Losing the unseal share makes both node and backup unusable.
+
 ## Limits to read before trusting a green run
 
 - The provider is an emulator written from the sandbox plan. Behavior of real GitHub is NOT_TESTED.
-- Only client-to-broker traffic uses mTLS, with a CA created for one run. Custody and the emulator are
-  plain HTTP on an internal network. Certificate revocation and rotation are NOT_TESTED.
+- Client-to-broker traffic uses mTLS and custody uses TLS, each with a CA created for one run. The
+  emulator is plain HTTP on an internal network. Certificate revocation and rotation are NOT_TESTED.
 - One person and one Docker daemon control every role, so no independence is demonstrated.
 - OpenBao restricts the broker token to one signing path; it cannot restrict what bytes are signed.
   "Only App JWTs" is enforced by broker code.
 - The audit chain has no signature or external anchor. Rewriting or truncating after the last operator
   checkpoint, together with a matching state file, goes undetected.
 - Unauthenticated requests can grow the audit log; there is no rate limit.
-- The single unseal share sits in a lab volume. That is a drill convenience, not custody.
+- The single unseal share, the backup token and the backup sit in one lab volume. That is a drill
+  convenience, not custody.
 - Python was chosen for this lab; it does not decide the product stack in `docs/architecture.md`.
 
 The full list of untested items is `NOT_TESTED` in `run.py` and is copied into every report.

@@ -24,8 +24,8 @@ class Signer:
     is enforced by this code only.
     """
 
-    def __init__(self, bao_url, token, app_id):
-        self.url, self.token, self.app_id = bao_url, token, app_id
+    def __init__(self, bao_url, token, app_id, context=None):
+        self.url, self.token, self.app_id, self.context = bao_url, token, app_id, context
 
     def app_jwt(self):
         now = int(time.time())
@@ -35,7 +35,7 @@ class Signer:
             status, body = request_json("POST", f"{self.url}/v1/transit/sign/cap-app/sha2-256",
                                 {"input": base64.b64encode(signing_input).decode(),
                                  "signature_algorithm": "pkcs1v15"},
-                                {"X-Vault-Token": self.token})
+                                {"X-Vault-Token": self.token}, context=self.context)
         except OSError:
             raise Deny("custody_unavailable", 503) from None
         if status != 200:

@@ -14,21 +14,30 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.keywrap import aes_key_wrap_with_padding
 
+from . import custody
 from .audit import AuditLog
-from .common import request_json
 from .issuer import LAB_CONFIG
 from .registry import digest, serialize
 from .state import State
 
-BAO = "http://bao:8200"
+BAO = "https://bao:8200"
 ISSUER = "cap-lab-enrollment"
 ADMIN_ISSUER = "cap-lab-administration"
-SIGNER_POLICY = 'path "transit/sign/cap-app/sha2-256" { capabilities = ["update"] }\n'
+# One key per issuer and environment: this signer reaches the lab key only, with one algorithm.
+SIGNER_POLICY = '''path "transit/sign/cap-app/sha2-256" {
+  capabilities = ["update"]
+  required_parameters = ["input", "signature_algorithm"]
+  allowed_parameters = {
+    "input" = []
+    "signature_algorithm" = ["pkcs1v15"]
+  }
+}
+'''
+BACKUP_POLICY = 'path "sys/storage/raft/snapshot" { capabilities = ["read"] }\n'
 
 
 def bao(method, path, body=None, token=None, expect=(200, 204)):
-    status, response = request_json(method, BAO + "/v1/" + path, body,
-                            {"X-Vault-Token": token} if token else {}, timeout=15)
+    status, response = custody.call(method, BAO + "/v1/" + path, body, token)
     if status not in expect:
         raise SystemExit(f"bootstrap: {method} {path} returned {status}")
     return response
@@ -125,7 +134,7 @@ def enroll_identities():
 def wait_for_bao():
     for _ in range(60):
         try:
-            request_json("GET", BAO + "/v1/sys/seal-status")
+            custody.call("GET", BAO + "/v1/sys/seal-status")
             return
         except OSError:
             time.sleep(0.5)
@@ -159,13 +168,15 @@ def import_key(root, pem):
 def enroll(pem=None):
     config = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
     positive = config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
+    write(custody.CA, os.environ["CAP_CUSTODY_CA"])
+    write("/vol/operator/custody-ca.crt", os.environ["CAP_CUSTODY_CA"])
     wait_for_bao()
     init = bao("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1})
     write("/vol/operator/unseal-share", init["keys_base64"][0])
     unseal()
     root = init["root_token"]
     for _ in range(60):  # A fresh raft node needs a moment to become active.
-        if request_json("GET", BAO + "/v1/sys/health")[0] == 200:
+        if custody.call("GET", BAO + "/v1/sys/health")[0] == 200:
             break
         time.sleep(0.5)
     bao("POST", "sys/mounts/transit", {"type": "transit"}, root)
@@ -183,6 +194,12 @@ def enroll(pem=None):
                  {"policies": ["cap-signer"], "no_default_policy": True, "ttl": "1h", "renewable": False},
                  root)["auth"]["client_token"]
     write("/vol/broker/bao-token", signer)
+    # A second environment's key exists, so cross-environment denial is tested against a real key.
+    bao("POST", "transit/keys/cap-app-staging", {"type": "rsa-2048", "exportable": False}, root)
+    bao("PUT", "sys/policies/acl/cap-backup", {"policy": BACKUP_POLICY}, root)
+    write("/vol/operator/backup-token", bao("POST", "auth/token/create-orphan",
+          {"policies": ["cap-backup"], "no_default_policy": True, "ttl": "1h", "renewable": False},
+          root)["auth"]["client_token"])
     bao("POST", "auth/token/revoke-self", token=root)
     bao("GET", "transit/keys/cap-app", token=root, expect=(403,))  # No usable root token remains.
 
