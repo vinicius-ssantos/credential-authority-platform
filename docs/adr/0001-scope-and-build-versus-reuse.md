@@ -1,6 +1,6 @@
 # ADR 0001: Scope and build versus reuse
 
-Status: Proposed
+Status: Accepted as design direction (2026-12-25, sole operator, automated review only).
 Date: 2026-11-27
 
 ## Context
@@ -16,4 +16,4 @@ Provider-native mechanisms or reuse versus direct implementation; validate trade
 Evaluate native alternatives, OpenBao and Infisical in M0; avoid redundant maintenance.
 
 ## Verification
-Link milestone issue, OpenSpec scenarios, benchmark/test evidence and independent review before acceptance. Not production authorization.
+Design acceptance (sole operator): owner integration after automated review; it asserts no tested control. Qualification: link the milestone issue, OpenSpec scenarios, benchmark/test evidence and independent review before any control is declared qualified. Not production authorization.

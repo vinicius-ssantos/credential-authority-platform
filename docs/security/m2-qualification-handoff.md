@@ -1,5 +1,7 @@
 # M2 qualification handoff ? NO_GO
 
+> Admission gating below is superseded by the staged requirement in the `cap-independent-admission` spec (2026-12-25). Operational test status is unchanged.
+
 Date: 2026-12-02. Scope: Secure foundation and recovery (#7/#8/#9). Do not advance to M3 on the strength of design review or local fixture evidence. M1-02 (#6) remains open; M2 has 0/3 issues closed.
 
 ## Verified evidence and blockers

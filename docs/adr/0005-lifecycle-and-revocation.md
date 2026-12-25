@@ -1,6 +1,6 @@
 # ADR 0005: Lifecycle and revocation
 
-Status: Proposed
+Status: Accepted as design direction (2026-12-25, sole operator, automated review only).
 Date: 2026-11-27
 
 ## Context
@@ -16,4 +16,4 @@ Provider-native mechanisms or reuse versus direct implementation; validate trade
 State and concurrency complexity; fault injection required.
 
 ## Verification
-Link milestone issue, OpenSpec scenarios, benchmark/test evidence and independent review before acceptance. Not production authorization.
+Design acceptance (sole operator): owner integration after automated review; it asserts no tested control. Qualification: link the milestone issue, OpenSpec scenarios, benchmark/test evidence and independent review before any control is declared qualified. Not production authorization.

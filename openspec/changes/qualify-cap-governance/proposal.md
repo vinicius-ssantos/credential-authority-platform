@@ -14,3 +14,8 @@ None.
 
 ## Impact
 Assessment and qualification plan only. No authority deployment, registration, policy/permission changes, key creation, production operations or consumer modifications. M0 and #5 are closed following integration and post-merge validation of #37.
+
+## Revision 2026-12-25
+The project has a sole operator. The block above now applies to stage 3 (real use) and production;
+synthetic and sandbox work follows the staged requirement in the spec. Effective only when the owner
+integrates this revision.

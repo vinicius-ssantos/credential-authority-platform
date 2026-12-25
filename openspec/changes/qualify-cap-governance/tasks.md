@@ -6,9 +6,10 @@
 - [x] 1.5 Independently review this assessment (PR #38, exact head c7e378d15b532d88d4b672de3395babb25de217d, no findings; post-merge CI 46882928142 PASS).
 - [x] 1.6 Add offline synthetic contract and disposable Git CAS experiments; operational qualification remains NOT RUN.
 
-## 2. Admission qualification
-- [ ] 2.1 Select an independently controlled authority and verify operational readiness.
-- [ ] 2.2 Qualify scoped non-production enrollment, role isolation and trusted policy/evidence.
-- [ ] 2.3 Execute positive, negative, replay, stale-base, bypass and recovery tests; record exact evidence.
-- [ ] 2.4 Independently review results and reconcile all ADR dispositions; no unsupported AES compliance claim.
-- [ ] 2.5 Accept M1-02 and archive only after actual enforced admission is qualified. No production authorization.
+## 2. Sole-operator staging (supersedes the authority qualification previously listed here)
+- [x] 2.1 Record that no separately operated authority exists and that one operator cannot provide one.
+- [x] 2.2 Define the stages and their requirements. Effective only when the owner integrates this change.
+- [x] 2.3 Record ADR dispositions.
+- [ ] 2.4 Verify post-merge CI, then close #6 and archive this change.
+
+Not executed and not claimed: the GOV-01 to GOV-12 operational tests. They belong to stage 3 and M15.
