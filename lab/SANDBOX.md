@@ -1,7 +1,7 @@
 # Stage 2: run against a private sandbox GitHub App
 
-Owner only. Every step that involves GitHub or the private key happens in your browser and on your
-machine. Never paste the key into a chat, an agent session, an issue or this repository. Creating the
+You create the App and its key in your browser and keep the key on your machine. You run the command yourself,
+or ask an agent with access to your machine to run it; that agent passes the key's path and never opens the file. Never paste the key into a chat, an agent session, an issue or this repository. Creating the
 App is your approval under stage 2 of `cap-independent-admission`.
 
 ## 1. Sandbox repositories

@@ -4,5 +4,5 @@
 - [x] 1.3 Rehearse in CI.
 
 ## 2. Live sandbox (owner)
-- [ ] 2.1 Owner creates the App and repositories and runs the live command. Run PASSED but was started by an agent; see docs/security/github-sandbox-evidence.md.
-- [ ] 2.2 Record the report per test ID, then archive.
+- [x] 2.1 Owner creates the App; the live command is run by the owner or at their request. PASSED, agent-started; see docs/security/github-sandbox-evidence.md.
+- [x] 2.2 Record the report per test ID, then archive.

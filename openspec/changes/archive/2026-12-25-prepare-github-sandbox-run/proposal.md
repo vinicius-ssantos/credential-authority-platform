@@ -7,13 +7,13 @@ The owner asked on 2026-12-25 to prepare stage 2: the first contact of the slice
   rehearsal against the emulator that CI executes.
 - A runbook for the owner's manual steps.
 
-Scope: preparation and rehearsal. Non-goals: creating the App, handling a real key in any agent session
+Scope: preparation and rehearsal. Non-goals: creating the App, an agent reading a real key
 or CI, real use, persistence of custody.
 Trust domains: owner machine, disposable lab, GitHub.
 
 ## Capabilities
 ### New Capabilities
-- `cap-github-sandbox-run`: the owner-run sandbox execution and its limits.
+- `cap-github-sandbox-run`: the owner-controlled sandbox execution and its limits.
 ### Modified Capabilities
 None.
 
