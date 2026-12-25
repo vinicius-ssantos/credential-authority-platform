@@ -10,6 +10,8 @@ import uuid
 from pathlib import Path
 
 import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from . import identity
 from .audit import AuditLog
@@ -65,7 +67,12 @@ def write(registry, path=REGISTRY):
 
 
 def key_entry(public_key):
-    if not isinstance(public_key, str) or "PUBLIC KEY" not in public_key:
+    # Parsed before commit: an unusable key must never retire a working one.
+    try:
+        parsed = serialization.load_pem_public_key(public_key.encode())
+    except Exception:
+        raise Deny("invalid_change", 400) from None
+    if not isinstance(parsed, Ed25519PublicKey):
         raise Deny("invalid_change", 400)
     return {"public_key": public_key, "not_after": None}
 

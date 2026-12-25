@@ -425,6 +425,15 @@ def identity_scenarios(lab):
 
     rotate = {"action": "add_key", "issuer": "cap-lab-enrollment", "subject": "agent-a",
               "public_key": lab.public_key("agent-a-next"), "overlap_seconds": 3600, "expected_version": 2}
+    truncated = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2Vw\n-----END PUBLIC KEY-----\n"
+    other_type = lab.py("client", "from cryptography.hazmat.primitives.asymmetric import ec;"
+                        "from cryptography.hazmat.primitives import serialization as s;"
+                        "print(ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes("
+                        "s.Encoding.PEM,s.PublicFormat.SubjectPublicKeyInfo).decode())") + "\n"
+    for label, public in (("truncated", truncated), ("wrong_type", other_type)):
+        reply, _ = lab.administer(dict(rotate, public_key=public, overlap_seconds=0))
+        lab.check(f"rotation_{label}_key_refused_and_old_key_kept",
+                  reply == {"refused": "invalid_change"} and allowed(lab.call()), reply)
     reply, _ = lab.administer(rotate)
     lab.check("rotation_overlap_accepts_old_and_new",
               reply == {"version": 3} and allowed(lab.call()) and allowed(lab.call(key="agent-a-next")), reply)
