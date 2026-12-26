@@ -418,6 +418,7 @@ def scenarios(lab):
     lab.check("intact_audit_resumes", allowed(reply), reply)
 
     incident_scenarios(lab)
+    recommendation_scenarios(lab)
 
     # --- secret canaries across every observable output ---
     total = lab.stats()["issued"]
@@ -661,6 +662,33 @@ def lifecycle_scenarios(lab):
     lab.check("unbounded_leases_are_never_settled",
               any(o == "unbounded" for o in outcomes.values()), outcomes)
     lab.check("broker_serves_after_operator_settlement", allowed(lab.call()))
+
+
+def recommendation_scenarios(lab):
+    """tools/recommend.py on the audit a real broker wrote. The history is minutes old."""
+    def recommend(*thresholds):
+        with tempfile.TemporaryDirectory() as staging:
+            files = {}
+            for name, path in (("admin-audit", "/vol/admin/audit.jsonl"), ("audit", "/vol/audit/audit.jsonl")):
+                files[name] = Path(staging) / name
+                files[name].write_text(lab.py("broker", f"print(open('{path}').read())") + "\n")
+            done = subprocess.run([sys.executable, str(LAB.parent / "tools" / "recommend.py"), *thresholds,
+                                   *[a for name, path in files.items() for a in (f"--{name}", str(path))]],
+                                  capture_output=True, text=True, timeout=60)
+            return done.returncode, json.loads(done.stdout or "{}")
+
+    code, report = recommend()
+    lab.check("minutes_of_history_suggest_nothing",
+              code == 0 and report.get("suggestions") == [] and report.get("status") == "insufficient_evidence",
+              (code, report.get("status")))
+    code, report = recommend("--min-days", "0", "--min-tasks", "1")
+    by_identity = {(s["principal"], s.get("operation")) for s in report.get("suggestions", [])}
+    lab.check("unused_grant_of_an_idle_identity_is_suggested",
+              ("agent-b", "repo.read_metadata") in by_identity and ("agent-b", "repo.read_content") not in by_identity,
+              sorted(by_identity, key=str))
+    lab.check("an_operation_in_use_is_not_suggested",
+              not {("agent-a", "repo.read_content"), ("agent-a", "repo.read_metadata")} & by_identity,
+              sorted(by_identity, key=str))
 
 
 def policy_scenarios(lab):
