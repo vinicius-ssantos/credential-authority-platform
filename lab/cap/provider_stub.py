@@ -17,7 +17,7 @@ CONFIG = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONF
 IDS = sorted(int(k) for k in CONFIG["repositories"])
 REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
 TOKENS = {}
-FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok"}
+FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok", "installation": "ok"}
 STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None, "revoke_attempts": 0, "sink_hits": 0}
 
 
@@ -61,6 +61,13 @@ class Handler(JsonHandler):
         if self.path == "/_lab/sink":
             STATS["sink_hits"] += 1
             return self.reply(200, {})
+        if self.path == f"/app/installations/{CONFIG['installation_id']}":
+            self.app()
+            if FAULTS["installation"] == "excess":
+                return self.reply(200, {"permissions": {"administration": "read", "contents": "write",
+                                                        "metadata": "read"}, "repository_selection": "all"})
+            return self.reply(200, {"permissions": {"contents": "read", "metadata": "read"},
+                                    "repository_selection": "selected"})
         parts = self.path.strip("/").split("/", 4)
         grant = self.grant()
         repository = self.repository(parts, grant)
@@ -103,14 +110,7 @@ class Handler(JsonHandler):
             return self.reply(200, FAULTS)
         if self.path != f"/app/installations/{CONFIG['installation_id']}/access_tokens":
             raise Deny("not_found", 404)
-        try:
-            key = Path("/vol/provider/app-public.pem").read_text()
-            claims = jwt.decode(self.bearer(), key, algorithms=["RS256"], issuer=str(CONFIG["app_id"]),
-                                options={"require": ["iss", "iat", "exp"]})
-            if claims["exp"] - claims["iat"] > 600:
-                raise Deny("bad_credentials", 401)
-        except jwt.PyJWTError:
-            raise Deny("bad_credentials", 401) from None
+        self.app()
         request = json.loads(self.body())
         installed = [i for i, repo in REPOSITORIES.items() if repo["installed"]]
         # Like GitHub, omitted fields widen to the whole installation.
@@ -145,6 +145,17 @@ class Handler(JsonHandler):
         if FAULTS["issue"] == "wrong_types":
             answer.update(repositories=7, expires_at=None)
         return self.reply(201, answer)
+
+    def app(self):
+        """Require a valid App JWT."""
+        try:
+            key = Path("/vol/provider/app-public.pem").read_text()
+            claims = jwt.decode(self.bearer(), key, algorithms=["RS256"], issuer=str(CONFIG["app_id"]),
+                                options={"require": ["iss", "iat", "exp"]})
+            if claims["exp"] - claims["iat"] > 600:
+                raise Deny("bad_credentials", 401)
+        except jwt.PyJWTError:
+            raise Deny("bad_credentials", 401) from None
 
     def delete(self):
         self.grant()
