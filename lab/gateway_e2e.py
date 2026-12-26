@@ -89,7 +89,7 @@ def main(image, checkout):
         params = {"name": TOOL, "arguments": dict({"repository_id": repository, "path": path}, **extra)}
         status, reply = mcp(caller, "tools/call", params)
         if "result" in reply and content(reply).get("code") == "CONFIRMATION_REQUIRED":
-            confirmations.append(caller)
+            confirmations.append((caller, lab.stats()["issued"]))  # Counted before confirming.
             params["confirmation_token"] = content(reply)["confirmation_token"]
             status, reply = mcp(caller, "tools/call", params)
         if "result" in reply:
@@ -130,7 +130,7 @@ def main(image, checkout):
         lab.check("only_the_brokered_tool_is_listed", [t["name"] for t in listed] == [TOOL], listed)
         first = read("a", 1001)
         lab.check("caller_a_reads_its_repository", served(first), first)
-        lab.check("content_was_confirmed_before_reading", confirmations == ["a"] and lab.stats()["issued"] == 1,
+        lab.check("nothing_issued_until_confirmed", confirmations == [("a", 0)] and lab.stats()["issued"] == 1,
                   confirmations)
         lab.check("broker_scoped_the_token_to_it", lab.stats()["last_scope"] == {
             "repository_ids": [1001], "permissions": {"contents": "read", "metadata": "read"}})
