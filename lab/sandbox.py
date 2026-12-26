@@ -9,9 +9,14 @@ import json
 import os
 import re
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 from run import LAB, Lab, denied, docker, revision
+
+sys.path.insert(0, str(LAB.parent))
+from tools import drift  # noqa: E402
 
 GITHUB_API = "https://api.github.com"
 REHEARSAL_KEY = ("from cryptography.hazmat.primitives.asymmetric import rsa;"
@@ -34,6 +39,23 @@ def provider_config(args):
             "positive_repository_id": args.repository_id,
             "repositories": {str(args.repository_id): args.repository,
                              str(args.negative_repository_id): args.negative_repository}}
+
+
+def compare_drift(lab):
+    """Observed installation grants against the lab's policy and audit. Read only."""
+    observed = json.loads(lab.py("broker", "import json,os;from pathlib import Path;from cap import custody;"
+                                 "from cap.common import load_json;from cap.issuer import Provider,Signer;"
+                                 "c=load_json('/vol/registry/provider.json');"
+                                 "t=Path('/vol/broker/bao-token').read_text().strip();"
+                                 "j=Signer(os.environ['BAO_URL'],t,c['app_id'],custody.context()).app_jwt();"
+                                 "s,b=Provider(os.environ['PROVIDER_URL'],c).installation(j);"
+                                 "assert s==200, s;"
+                                 "print(json.dumps({k:b.get(k) for k in ('permissions','repository_selection')}))"))
+    document = json.loads(lab.py("broker", "print(open('/vol/registry/policy.json').read())"))
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp, "audit.jsonl")
+        log.write_text(lab.py("broker", "print(open('/vol/audit/audit.jsonl').read())") + "\n", encoding="utf-8")
+        return drift.compare(document, observed, drift.AuditLog(log).entries(), time.time())
 
 
 def scenarios(lab, config, pem):
@@ -74,6 +96,20 @@ def scenarios(lab, config, pem):
     lab.diagnostics = [line for line in docker("logs", lab.name("broker")).stdout.splitlines()
                        if line.startswith("revocation_")]
     print("\n".join(lab.diagnostics), flush=True)
+
+    result = compare_drift(lab)
+    print("drift", json.dumps(result["permissions"]), result["repositories"]["selection"], flush=True)
+    lab.check("drift_no_excess_or_missing_permission",
+              not result["permissions"]["excess"] and not result["permissions"]["missing"], result["permissions"])
+    # The provider does not list selected repositories here, so the run must not claim they match.
+    lab.check("drift_repositories_not_claimed_as_matching", result["status"] != "in_sync", result["status"])
+    if not lab.egress:  # The fault switch exists only in the emulator.
+        lab.fault(installation="excess")
+        result = compare_drift(lab)
+        lab.fault(installation="ok")
+        lab.check("drift_excess_detected", result["status"] == "drift"
+                  and result["permissions"]["beyondCatalog"] == ["administration"]
+                  and result["repositories"]["excess"] == ["all"], result)
 
     export = lab.py("broker", "from cap import custody;"
                     "t=open('/vol/broker/bao-token').read();"

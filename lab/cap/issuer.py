@@ -63,6 +63,10 @@ class Provider:
         return self._call("POST", f"/app/installations/{self.installation_id}/access_tokens", app_jwt,
                           {"repository_ids": [repository_id], "permissions": permissions})
 
+    def installation(self, app_jwt):
+        """Read only: what the App was granted. Used to detect drift."""
+        return self._call("GET", f"/app/installations/{self.installation_id}", app_jwt)
+
     def repository_path(self, repository_id):
         if repository_id not in self.repositories:
             raise Deny("repository_not_configured")
