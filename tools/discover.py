@@ -15,6 +15,7 @@ from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lab.scope import scope as container_scope
 from tools.inventory import git
 
 VERSION = "8.30.1"
@@ -92,7 +93,7 @@ def run_scanner(stage, tips):
     (stage / "report.tmpl").write_text(TEMPLATE, encoding="utf-8", newline="\n")
     for path in [stage, *stage.rglob("*")]:
         path.chmod(0o755 if path.is_dir() else 0o644)
-    name = "cap-discover-" + uuid.uuid4().hex[:12]
+    name = "cap-discover-" + container_scope() + uuid.uuid4().hex[:12]
     create = ["create", "--name", name, "--network", "none", "--cap-drop", "ALL",
               "--security-opt", "no-new-privileges", "--user", "65534:65534",
               "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory", "-e", "GIT_CONFIG_VALUE_0=*",

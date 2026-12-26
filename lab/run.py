@@ -9,6 +9,8 @@ import time
 import uuid
 from pathlib import Path
 
+from scope import scope
+
 LAB = Path(__file__).resolve().parent
 BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
              "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
@@ -39,7 +41,7 @@ class Lab:
     def __init__(self, config=None, pem=None, api_url="http://provider:8081", egress=False):
         self.config, self.pem, self.api_url, self.egress = config, pem, api_url, egress
         self.environment = ["--env", "CAP_PROVIDER_CONFIG=" + json.dumps(config)] if config else []
-        self.id = "cap-lab-" + uuid.uuid4().hex[:8]
+        self.id = "cap-lab-" + scope() + uuid.uuid4().hex[:8]
         self.image = self.id + ":local"
         self.checks = {}
         self.outputs = []
