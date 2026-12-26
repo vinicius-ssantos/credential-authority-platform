@@ -14,7 +14,7 @@ networks, and SHALL remove the resources it created.
 - **THEN** no container, volume or network of that run remains
 
 #### Scenario: Run is interrupted
-- **WHEN** a CI lab job is cancelled or killed before its own cleanup finishes
+- **WHEN** a CI lab job is cancelled before its own cleanup finishes
 - **THEN** a following step removes the resources carrying that job's scope and no other
 
 ### Requirement: Verified identity and default-deny policy
