@@ -3,12 +3,17 @@
 
 The gateway lives in another repository, so this is not part of CI here:
     docker build -t cap-gateway-e2e:local <gateway checkout>
-    python3 -B lab/gateway_e2e.py --image cap-gateway-e2e:local --gateway-revision <commit>
+    python3 -B lab/gateway_e2e.py --image cap-gateway-e2e:local --gateway <the same checkout>
+
+The reported revision is that checkout's clean HEAD, and only after the package inside the image
+is compared file by file with it.
 """
 import argparse
+import hashlib
 import json
 import os
 import secrets
+import subprocess
 import sys
 import time
 
@@ -34,9 +39,36 @@ try:
 except urllib.error.HTTPError as e:
     print(json.dumps([e.code, e.read().decode()]))
 """
+PACKAGE = "src/central_mcp_gateway/"
+HASH_IMAGE = """
+import hashlib, json, pathlib, central_mcp_gateway as package
+root = pathlib.Path(package.__file__).parent
+print(json.dumps({p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts}))
+"""
 
 
-def main(image, gateway_revision):
+def verified_revision(image, checkout):
+    """Return (commit, image id), or stop: a report must not name code that was not run."""
+    def git(*args):
+        return subprocess.run(("git", "-C", checkout) + args, capture_output=True, check=True).stdout
+
+    if git("status", "--porcelain").strip():
+        sys.exit("gateway checkout is not clean")
+    commit = git("rev-parse", "HEAD").decode().strip()
+    expected = {name[len(PACKAGE):]: hashlib.sha256(git("show", f"{commit}:{name}")).hexdigest()
+                for name in git("ls-tree", "-r", "--name-only", commit, PACKAGE).decode().split("\n") if name}
+    identity = docker("image", "inspect", image, "--format", "{{.Id}}").stdout.strip()
+    built = json.loads(docker("run", "--rm", "--network", "none", "--entrypoint", "python", identity,
+                              "-c", HASH_IMAGE).stdout)
+    if not expected or built != expected:
+        differing = sorted(k for k in set(built) | set(expected) if built.get(k) != expected.get(k))
+        sys.exit(f"image does not match {commit}: {differing[:5]}")
+    return commit, identity
+
+
+def main(image, checkout):
+    gateway_revision, image = verified_revision(image, checkout)
     config = dict(LAB_CONFIG, installed_repository_ids=[1001, 1002])
     lab = Lab(config=config)
     tokens = {"a": secrets.token_hex(24), "b": secrets.token_hex(24)}
@@ -139,7 +171,8 @@ def main(image, gateway_revision):
         docker("rm", "--force", lab.name("gateway"), check=False)
         lab.down()
     failed = [k for k, v in lab.checks.items() if v != "PASS"]
-    print(json.dumps({"cap": revision(), "gateway": gateway_revision, "status": "FAIL" if failed else "PASS",
+    print(json.dumps({"cap": revision(), "gateway": gateway_revision, "gateway_image": image,
+                      "status": "FAIL" if failed else "PASS",
                       "passed": len(lab.checks) - len(failed), "failed": failed, "not_tested": NOT_TESTED}))
     return 1 if failed else 0
 
@@ -147,6 +180,6 @@ def main(image, gateway_revision):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
-    parser.add_argument("--gateway-revision", required=True)
+    parser.add_argument("--gateway", required=True, help="clean checkout the image was built from")
     arguments = parser.parse_args()
-    sys.exit(main(arguments.image, arguments.gateway_revision))
+    sys.exit(main(arguments.image, arguments.gateway))
