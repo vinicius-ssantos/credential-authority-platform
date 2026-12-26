@@ -62,6 +62,8 @@ jobs:
         run: exec python -B lab/sandbox.py --rehearsal
       - name: Seeded leak test of discovery with the real scanner
         run: exec python -B lab/discovery_test.py
+      - name: Qualify short-lived PostgreSQL logins
+        run: exec python -B lab/postgres.py
       - name: Sweep anything an interrupted step left
         if: always()
         run: python -B lab/sweep.py
