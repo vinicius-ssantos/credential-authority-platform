@@ -3,4 +3,4 @@
 ## 2. Implementation and verification
 - [x] 2.1 Gateway tool, off by default, with tests.
 - [x] 2.2 Real gateway container against the real lab broker.
-- [ ] 2.3 Owner integrates the gateway pull request, then archive this change.
+- [x] 2.3 Owner integrated central-mcp-gateway#480 (v0.57.0, d955456); 23/23 rerun on that commit, then archived.
