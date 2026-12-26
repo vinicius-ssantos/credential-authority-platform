@@ -13,6 +13,10 @@ networks, and SHALL remove the resources it created.
 - **WHEN** the driver finishes, successfully or not
 - **THEN** no container, volume or network of that run remains
 
+#### Scenario: Run is interrupted
+- **WHEN** a CI lab job is cancelled before its own cleanup finishes
+- **THEN** a following step removes the resources carrying that job's scope and no other
+
 ### Requirement: Verified identity and default-deny policy
 The broker SHALL authorize an operation only for a verified enrolled identity and a delegated task that
 lists the operation and repository, and SHALL consume each assertion once.

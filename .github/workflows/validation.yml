@@ -46,6 +46,8 @@ jobs:
   lab:
     runs-on: ${{ fromJSON(vars.CI_DOCKER_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
+    env:
+      CAP_LAB_SCOPE: r${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -55,8 +57,11 @@ jobs:
         with:
           python-version: '3.13'
       - name: Run the disposable synthetic lab
-        run: python -B lab/run.py
+        run: exec python -B lab/run.py
       - name: Rehearse the sandbox run against the emulator
-        run: python -B lab/sandbox.py --rehearsal
+        run: exec python -B lab/sandbox.py --rehearsal
       - name: Seeded leak test of discovery with the real scanner
-        run: python -B lab/discovery_test.py
+        run: exec python -B lab/discovery_test.py
+      - name: Sweep anything an interrupted step left
+        if: always()
+        run: python -B lab/sweep.py
