@@ -28,7 +28,8 @@ CREATE TABLE items (id int primary key, label text);
 INSERT INTO items VALUES (1, 'synthetic fixture row');
 CREATE TABLE hidden (value text);
 REVOKE TEMPORARY, CONNECT ON DATABASE app FROM PUBLIC;
-REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE TEMPORARY, CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE TEMPORARY, CONNECT ON DATABASE template1 FROM PUBLIC;
 CREATE ROLE cap_reader NOLOGIN;
 GRANT CONNECT ON DATABASE app TO cap_reader;
 GRANT SELECT ON items TO cap_reader;
@@ -164,6 +165,12 @@ class Database:
         done = self.sql(self.superuser, "postgres", f"SELECT count(*) FROM pg_roles WHERE rolname = '{user}'")
         return done.stdout.strip() != "0"
 
+    def seconds_left(self, user):
+        """Time until the database itself stops accepting the login."""
+        done = self.sql(self.superuser, "postgres",
+                        f"SELECT extract(epoch from rolvaliduntil - now()) FROM pg_roles WHERE rolname = '{user}'")
+        return float(done.stdout.strip())
+
     def login(self, user, password):
         return self.sql(password, user, "SELECT 1").returncode == 0
 
@@ -195,7 +202,9 @@ def scenarios(lab):
         done = lab.sql(password, user, statement)
         lab.check(f"denied_{label}", done.returncode != 0 and ("denied" in done.stderr or "must be" in done.stderr),
                   done.stderr)
-    lab.check("denied_other_database", lab.sql(password, user, "SELECT 1", database="postgres").returncode != 0)
+    for other in ("postgres", "template1"):
+        done = lab.sql(password, user, "SELECT 1", database=other)
+        lab.check(f"denied_database_{other}", done.returncode != 0 and "denied" in done.stderr, done.stderr)
 
     second = lab.issue()
     lab.check("each_issuance_is_a_distinct_login", second[0] != user and second[1] != password)
@@ -243,7 +252,10 @@ def scenarios(lab):
     user, password, lease, _ = lab.issue("short")
     held = lab.session(user, password)
     docker("pause", lab.name("bao"))
-    time.sleep(12)
+    left = lab.seconds_left(user)
+    # Custody writes the database deadline a few seconds after the lease ends.
+    lab.check("database_deadline_within_6s_of_the_lease", left <= 8 + 6, left)
+    time.sleep(max(left, 0) + 1)
     lab.check("custody_down_expired_login_still_refused", not lab.login(user, password))
     lab.check("limitation_custody_down_open_session_survives_expiry", lab.sessions(user) == 1, lab.sessions(user))
     docker("unpause", lab.name("bao"))

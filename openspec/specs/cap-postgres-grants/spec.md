@@ -29,7 +29,8 @@ Expiry SHALL refuse new logins even without custody, and the survival of an open
 
 #### Scenario: Custody unavailable at expiry
 - **WHEN** a lifetime passes while custody cannot act
-- **THEN** new logins are refused and the open session is ended once custody returns
+- **THEN** new logins are refused from the database deadline, a few seconds after the lease, and the open session is
+  ended once custody returns
 
 ### Requirement: Narrow issuer and rotation
 The issuing token SHALL NOT read configuration, change roles, rotate the manager or revoke other roles' leases, and manager rotation SHALL retire the old password.
