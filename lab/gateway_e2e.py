@@ -72,7 +72,7 @@ def main(image, checkout):
     config = dict(LAB_CONFIG, installed_repository_ids=[1001, 1002])
     lab = Lab(config=config)
     tokens = {"a": secrets.token_hex(24), "b": secrets.token_hex(24)}
-    bodies = []
+    bodies, confirmations = [], []
 
     def mcp(caller, method, params):
         done = docker("exec", "--interactive", lab.name("client"), "python", "-c", REQUEST,
@@ -81,11 +81,19 @@ def main(image, checkout):
         bodies.append(body)
         return status, json.loads(body or "{}")
 
+    def content(reply):
+        return json.loads(reply["result"]["content"][0]["text"])
+
     def read(caller, repository, path="README.md", **extra):
-        status, reply = mcp(caller, "tools/call", {"name": TOOL, "arguments": dict(
-            {"repository_id": repository, "path": path}, **extra)})
+        """Repository content needs the gateway's confirmation round trip first."""
+        params = {"name": TOOL, "arguments": dict({"repository_id": repository, "path": path}, **extra)}
+        status, reply = mcp(caller, "tools/call", params)
+        if "result" in reply and content(reply).get("code") == "CONFIRMATION_REQUIRED":
+            confirmations.append((caller, lab.stats()["issued"]))  # Counted before confirming.
+            params["confirmation_token"] = content(reply)["confirmation_token"]
+            status, reply = mcp(caller, "tools/call", params)
         if "result" in reply:
-            return status, json.loads(reply["result"]["content"][0]["text"])
+            return status, content(reply)
         return status, reply.get("error", reply)
 
     def refused(answer, reason):
@@ -122,6 +130,8 @@ def main(image, checkout):
         lab.check("only_the_brokered_tool_is_listed", [t["name"] for t in listed] == [TOOL], listed)
         first = read("a", 1001)
         lab.check("caller_a_reads_its_repository", served(first), first)
+        lab.check("nothing_issued_until_confirmed", confirmations == [("a", 0)] and lab.stats()["issued"] == 1,
+                  confirmations)
         lab.check("broker_scoped_the_token_to_it", lab.stats()["last_scope"] == {
             "repository_ids": [1001], "permissions": {"contents": "read", "metadata": "read"}})
         other = read("b", 1002)
