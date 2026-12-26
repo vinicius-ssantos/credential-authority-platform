@@ -67,6 +67,13 @@ class Recommend(unittest.TestCase):
         result = recommend(commits(tasks), [use(0), use(0), use(0), use(1)], NOW)
         self.assertEqual(kinds(result), [("lower_budget", 6)])
 
+    def test_a_new_larger_budget_is_not_judged_by_older_smaller_ones(self):
+        old = [task(n, ["repo.read_metadata"], budget=2) for n in range(3)]
+        new = old + [task(3, ["repo.read_metadata"], budget=100)]
+        result = recommend(commits(old, 90) + commits(new, 1), [use(0), use(1)], NOW)
+        self.assertEqual(result["suggestions"], [])
+        self.assertEqual(kinds(result, "insufficientEvidence"), [("lower_budget", 2)])
+
     def test_another_identity_s_use_does_not_count(self):
         tasks = [task(n, ["repo.read_metadata"], budget=2) for n in range(3)]
         tasks += [task(n, ["repo.read_metadata"], budget=2, principal="agent-b") for n in range(3, 6)]

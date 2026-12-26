@@ -65,10 +65,11 @@ def recommend(admin_entries, entries, now, min_tasks=MIN_TASKS, min_days=MIN_DAY
                     rare.append(item)
                 elif count == 0:
                     (suggestions if enough else undecided).append(dict(item, suggest=f"stop_granting_{label}"))
-        facts, enough = evidence(granted)
         peak = max((sum(e["task"] == i for e in uses) for i in ids), default=0)
         ceiling = max(t["max_operations"] for t, _ in granted)
         if peak and ceiling > BUDGET_SLACK * peak:
+            # Only tasks that carried this allowance say anything about needing it.
+            facts, enough = evidence([(t, at) for t, at in granted if t["max_operations"] == ceiling])
             item = dict(who, grantedBudget=ceiling, peakUse=peak, suggestedBudget=BUDGET_HEADROOM * peak,
                         suggest="lower_budget", **facts)
             (suggestions if enough else undecided).append(item)

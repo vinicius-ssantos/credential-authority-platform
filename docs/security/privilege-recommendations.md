@@ -7,7 +7,8 @@ python3 tools/recommend.py --admin-audit <administrator audit> --audit <broker a
 It reads both hash chains and prints, per identity, permissions that were granted but never used and budgets
 far above use. It changes nothing: a person applies a suggestion by granting narrower tasks.
 
-- `suggestions`: at least 3 granting tasks over 30 days (`--min-tasks`, `--min-days`).
+- `suggestions`: at least 3 granting tasks over 30 days (`--min-tasks`, `--min-days`); for a budget, only
+  tasks that carried that budget count.
 - `insufficientEvidence`: unused, but below those thresholds.
 - `usedOnce`: rare use, kept.
 
