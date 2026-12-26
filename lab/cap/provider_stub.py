@@ -15,7 +15,8 @@ from .issuer import LAB_CONFIG
 
 CONFIG = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
 IDS = sorted(int(k) for k in CONFIG["repositories"])
-REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i == CONFIG.get("positive_repository_id", IDS[0])} for i in IDS}
+INSTALLED = CONFIG.get("installed_repository_ids") or [CONFIG.get("positive_repository_id", IDS[0])]
+REPOSITORIES = {i: {"name": CONFIG["repositories"][str(i)], "installed": i in INSTALLED} for i in IDS}
 TOKENS = {}
 FAULTS = {"issue": "ok", "revoke": "ok", "read": "ok", "installation": "ok"}
 STATS = {"issued": 0, "revoked": 0, "tokens": [], "last_scope": None, "revoke_attempts": 0, "sink_hits": 0}
