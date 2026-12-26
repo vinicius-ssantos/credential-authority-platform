@@ -85,3 +85,14 @@ same operator and host: rolling both back together is not detected.
 - Python was chosen for this lab; it does not decide the product stack in `docs/architecture.md`.
 
 The full list of untested items is `NOT_TESTED` in `run.py` and is copied into every report.
+
+## Gateway integration (#18)
+
+With a checkout of central-mcp-gateway:
+
+```bash
+docker build -t cap-gateway-e2e:local <gateway checkout>
+python3 -B lab/gateway_e2e.py --image cap-gateway-e2e:local --gateway <gateway checkout>
+```
+
+Not run by CI: the gateway is another repository.
