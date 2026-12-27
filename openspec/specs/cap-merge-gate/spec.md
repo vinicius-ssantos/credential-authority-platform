@@ -30,6 +30,10 @@ Evidence SHALL be refused outside its validity window, which SHALL NOT exceed on
 ### Requirement: Isolated automated check
 The qualifier SHALL sign only after the configured check passes on exactly the commit's files, without network or key access, and SHALL NOT label evidence as independent or human review.
 
+#### Scenario: Replacement ref
+- **WHEN** a replacement ref points the commit at other content
+- **THEN** the check still receives the commit's own files
+
 #### Scenario: Attributes hide a file
 - **WHEN** the commit marks a file export-ignore
 - **THEN** the check still receives it

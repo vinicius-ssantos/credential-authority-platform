@@ -44,7 +44,9 @@ def load_config(path):
 
 
 def run(*command, **kwargs):
-    return subprocess.run(command, capture_output=True, check=False, **kwargs)
+    # Anyone who can push a ref can push refs/replace/; every read must see the objects that will be admitted.
+    return subprocess.run(command, capture_output=True, check=False,
+                          env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1"), **kwargs)
 
 
 def git(repository, *arguments):

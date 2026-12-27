@@ -154,6 +154,14 @@ class Gate(unittest.TestCase):
             self.assertIn("failing_test", archive.getnames())
             self.assertEqual(archive.extractfile("file").read(), b"$Format:%H$")
 
+    def test_a_replacement_ref_cannot_show_the_check_another_tree(self):
+        bad = self.candidate("failing content")
+        self.run_ok("git", "-C", str(self.work), "reset", "-q", "--hard", self.base)
+        good = self.commit("passing content")
+        self.run_ok("git", "-C", str(self.work), "push", "-q", "origin", f"{good}:refs/replace/{bad}")
+        with tarfile.open(fileobj=io.BytesIO(gate.snapshot(self.bare, bad))) as archive:
+            self.assertEqual(archive.extractfile("file").read(), b"failing content")
+
     def test_failed_check_signs_nothing(self):
         head = self.candidate("second")
 
