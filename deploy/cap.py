@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run a persistent CAP instance on one machine with Docker.
 
-The default provider is the GitHub emulator, with synthetic data. `--github-app` talks to real GitHub: the
-repository's rules allow that only after the owner authorizes it (deploy/README.md).
+The provider is the GitHub emulator, with synthetic data only: the repository's rules allow no real credential
+until qualification, so there is no way here to configure one.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -19,7 +20,8 @@ from run import VOLUMES, Lab, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
 ENROLLED = tuple(v for v in KEPT if v != "bao")
-GITHUB = "https://api.github.com"
+EMULATOR = {"app_id": 424242, "installation_id": 7777,
+            "repositories": {"1001": "cap-lab/cap-sandbox-positive", "1002": "cap-lab/cap-sandbox-negative"}}
 
 
 def outside_repository(path):
@@ -29,11 +31,19 @@ def outside_repository(path):
     return path
 
 
+def create_private(path):
+    """New file, owner-only from the first byte; never overwrites."""
+    try:
+        return os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")
+    except FileExistsError:
+        raise SystemExit(f"{path.name} already exists; it is never overwritten") from None
+
+
 class Instance(Lab):
-    def __init__(self, name, config=None, pem=None, github=False):
+    def __init__(self, name):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", name):
             raise SystemExit("--name must be lower-case letters, digits and hyphens")
-        super().__init__(config, pem, GITHUB if github else "http://provider:8081", egress=github)
+        super().__init__(EMULATOR)
         self.id = "cap-live-" + name
         self.image = self.id + ":local"
 
@@ -51,8 +61,6 @@ class Instance(Lab):
         for network in ("ingress", "backend"):
             if not self.exists("network", network):
                 docker("network", "create", "--internal", self.name(network))
-        if self.egress and not self.exists("network", "egress"):
-            docker("network", "create", self.name("egress"))
 
     def one_shot(self, command, stdin=None, extra=(), mounts=()):
         result = self.run("deploy", ["backend"], mounts, ["cap.deploy", command], detach=False, extra=extra,
@@ -66,10 +74,9 @@ class Instance(Lab):
 
     def services(self):
         """Create the long-running containers over volumes that are already enrolled."""
-        if not self.egress:
-            self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
-            self.persist("provider")
-        self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
+        self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
+        self.persist("provider")
+        self.run("broker", ["ingress", "backend"],
                  [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
                   ("admin", "ro")],
                  ["cap.broker"], extra=("--env", "BAO_URL=https://bao:8200", "--env", "CAP_RENEW_CUSTODY_TOKEN=1",
@@ -91,16 +98,16 @@ class Instance(Lab):
             raise SystemExit("the share file already exists; it is never overwritten")
         if self.exists("volume", "bao"):
             raise SystemExit("this instance already exists; destroy it first")
+        output = create_private(share_file)  # Before enrolling: a share with nowhere to go would be lost.
         self.build()
         self.networks()
         self.volumes()
         self.custody_ca = self.node()
         every = [(v, "rw") for v in ENROLLED]
-        share = self.one_shot("enroll-import" if self.pem else "enroll", stdin=self.pem.decode() if self.pem else None,
-                              mounts=every, extra=["--env", "CAP_PROVIDER_CONFIG=" + json.dumps(self.config),
-                                                   "--env", "CAP_CUSTODY_CA=" + self.custody_ca])
-        share_file.write_text(share, encoding="utf-8")
-        share_file.chmod(0o600)
+        with output:
+            share = self.one_shot("enroll", mounts=every,
+                                  extra=[*self.environment, "--env", "CAP_CUSTODY_CA=" + self.custody_ca])
+            output.write(share.encode())
         self.services()
         self.ready()
 
@@ -166,8 +173,7 @@ class Instance(Lab):
     def backup(self, file):
         file = outside_repository(file)
         self.stop()
-        with open(file, "xb") as stream:
-            file.chmod(0o600)
+        with create_private(file) as stream:
             self.archive("ro", stream)
 
     def restore(self, file, share_file):
@@ -191,22 +197,9 @@ class Instance(Lab):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in KEPT:
             docker("volume", "rm", "--force", self.name(volume), check=False)
-        for network in ("ingress", "backend", "egress"):
+        for network in ("ingress", "backend"):
             docker("network", "rm", self.name(network), check=False)
         docker("image", "rm", "--force", self.image, check=False)
-
-
-def github_settings(args):
-    if not args.github_app:
-        return None, None
-    if not args.owner_accepts_unqualified_use:
-        raise SystemExit("real credentials are not authorized by the repository rules; see deploy/README.md")
-    needed = (args.app_id, args.installation_id, args.key_file, args.repository)
-    if not all(needed):
-        raise SystemExit("--github-app needs --app-id, --installation-id, --key-file and --repository ID=owner/name")
-    repositories = dict(item.split("=", 1) for item in args.repository)
-    config = {"app_id": args.app_id, "installation_id": args.installation_id, "repositories": repositories}
-    return config, outside_repository(args.key_file).read_bytes()
 
 
 def main(argv=None):
@@ -215,13 +208,6 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init")
     init.add_argument("--share-file", required=True)
-    init.add_argument("--github-app", action="store_true")
-    init.add_argument("--owner-accepts-unqualified-use", action="store_true",
-                      help="the owner only, after recording the authorization")
-    init.add_argument("--app-id", type=int)
-    init.add_argument("--installation-id", type=int)
-    init.add_argument("--key-file")
-    init.add_argument("--repository", action="append")
     commands.add_parser("start").add_argument("--share-file", required=True)
     commands.add_parser("stop")
     grant = commands.add_parser("grant")
@@ -241,18 +227,7 @@ def main(argv=None):
     commands.add_parser("destroy").add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(argv)
 
-    github = getattr(args, "github_app", False)
-    config, pem = github_settings(args) if args.command == "init" else (None, None)
-    if args.command == "init" and not github:
-        from_emulator = {"app_id": 424242, "installation_id": 7777,
-                         "repositories": {"1001": "cap-lab/cap-sandbox-positive",
-                                          "1002": "cap-lab/cap-sandbox-negative"}}
-        config = from_emulator
-    instance = Instance(args.name, config, pem, github)
-    if args.command == "restore":
-        # The provider is whatever the backup says.
-        with open(outside_repository(args.file), "rb") as stream:
-            instance = Instance(args.name, github=not emulator_backup(stream))
+    instance = Instance(args.name)
     if args.command == "init":
         instance.init(args.share_file)
     elif args.command == "start":
@@ -275,15 +250,6 @@ def main(argv=None):
     elif args.command == "destroy":
         instance.destroy()
     return 0
-
-
-def emulator_backup(stream):
-    """Read the provider configuration inside the archive to see which provider it was enrolled with."""
-    import tarfile
-
-    with tarfile.open(fileobj=stream) as archive:
-        config = json.load(archive.extractfile("registry/provider.json"))
-    return config["app_id"] == 424242
 
 
 if __name__ == "__main__":

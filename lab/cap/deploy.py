@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import custody
 from .audit import AuditLog
-from .bootstrap import (ADMIN_ISSUER, BAO, ISSUER, SIGNER_POLICY, bao, certificate_authority, import_key, keypair,
+from .bootstrap import (ADMIN_ISSUER, BAO, ISSUER, SIGNER_POLICY, bao, certificate_authority, keypair,
                         wait_for_bao, write)
 from .registry import digest, load_policy, serialize
 from .state import State
@@ -50,7 +50,7 @@ def identities():
                                                   "version": 1, "digest": digest(document), kind: document})
 
 
-def enroll(pem):
+def enroll():
     """Prints the unseal share once, as the only line of output, and never stores it."""
     config = json.loads(os.environ["CAP_PROVIDER_CONFIG"])
     config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
@@ -64,13 +64,8 @@ def enroll(pem):
             break
         time.sleep(0.5)
     bao("POST", "sys/mounts/transit", {"type": "transit"}, root)
-    if pem:
-        expected = import_key(root, pem)
-    else:
-        bao("POST", "transit/keys/cap-app", {"type": "rsa-2048", "exportable": False}, root)
+    bao("POST", "transit/keys/cap-app", {"type": "rsa-2048", "exportable": False}, root)
     key = bao("GET", "transit/keys/cap-app", token=root)["data"]["keys"]["1"]["public_key"]
-    if pem and key.strip() != expected.strip():
-        raise SystemExit("deploy: imported key does not match the supplied key")
     write("/vol/registry/provider.json", json.dumps(config))
     write("/vol/provider/app-public.pem", key)
     write(custody.LEDGER, "")
@@ -103,8 +98,8 @@ def unseal(share):
 
 if __name__ == "__main__":
     command = sys.argv[1]
-    if command in ("enroll", "enroll-import"):
-        enroll(sys.stdin.buffer.read() if command == "enroll-import" else None)
+    if command == "enroll":
+        enroll()
     elif command == "unseal":
         unseal(sys.stdin.read().strip())
     elif command == "policy-version":
