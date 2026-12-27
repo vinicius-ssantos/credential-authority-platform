@@ -1,0 +1,34 @@
+# Owner's read-only pilot with a real GitHub App
+
+**Takes effect only if the owner integrates the pull request that adds this file.** It is a risk acceptance by
+the sole operator, not a qualification and not an independent or human review.
+
+**Ends 2027-01-31.** After that date the instance is destroyed and the key deleted at GitHub, unless the owner
+records a new decision.
+
+## Allowed
+
+- One persistent instance (`deploy/`) on the owner's own machine.
+- One GitHub App with read-only `contents` and `metadata`, installed on at most three repositories the owner
+  chooses, none holding secrets, third parties' data or production code.
+- The owner alone creates the App, downloads its key, runs `init` and keeps the unseal share. No agent reads,
+  receives or asks for the key, the share or a backup.
+
+## Not allowed
+
+Write permissions, other providers or secrets, consumers or gateways, production, shared or remote hosts.
+
+## Stop at once
+
+Delete the App key at GitHub and destroy the instance on any doubt about the machine, the key, the share or an
+unexplained audit entry.
+
+## Risks accepted
+
+- No independent recovery (#9) and no production qualification (#29); the stage 3 requirement of independent
+  release and recovery is waived for this pilot only.
+- Docker access or the owner's account equals administrator. An agent running with that access could grant
+  itself a task, or read the key store's files and the broker's signing token.
+- The signing key in custody signs any bytes the broker token asks for; limiting it to App tokens is code only.
+- A leaked App key reads the chosen repositories until it is deleted at GitHub.
+- The persistent instance has not run against real GitHub before this pilot.
