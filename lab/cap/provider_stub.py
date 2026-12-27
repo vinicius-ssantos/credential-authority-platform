@@ -69,6 +69,9 @@ class Handler(JsonHandler):
                                                         "metadata": "read"}, "repository_selection": "all"})
             return self.reply(200, {"permissions": {"contents": "read", "metadata": "read"},
                                     "repository_selection": "selected"})
+        if self.path.partition("?")[0] == "/installation/repositories":
+            listed = [{"id": i, "full_name": REPOSITORIES[i]["name"]} for i in self.grant()["repositories"]]
+            return self.reply(200, {"total_count": len(listed), "repositories": listed})
         parts = self.path.strip("/").split("/", 4)
         grant = self.grant()
         repository = self.repository(parts, grant)

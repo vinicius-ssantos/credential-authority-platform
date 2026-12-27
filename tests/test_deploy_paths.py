@@ -5,8 +5,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from deploy.cap import create_private
+from deploy.cap import create_private, require_open
+from lab.cap import pilot
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,11 +22,40 @@ class Paths(unittest.TestCase):
             self.assertIn("outside the repository", done.stderr)
             self.assertFalse((ROOT / "share").exists())
 
-    def test_no_option_configures_a_real_provider(self):
-        done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "init", "--share-file",
-                               "../x", "--github-app"], cwd=ROOT, capture_output=True, text=True, env={"PATH": ""})
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("unrecognized arguments", done.stderr)
+    def refused(self, *arguments):
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), *arguments], cwd=ROOT,
+                              capture_output=True, text=True, env={"PATH": ""})
+        self.assertNotEqual(done.returncode, 0)
+        return done.stderr
+
+    def test_the_pilot_limits_are_checked_before_anything_runs(self):
+        app = ["init", "--share-file", "../x", "--github-app", "--app-id", "1", "--installation-id", "2",
+               "--key-file", "../k"]
+        self.assertIn("named pilot", self.refused(*app, "--repository", "1=a/b"))
+        four = [a for i in range(1, 5) for a in ("--repository", f"{i}=a/r{i}")]
+        self.assertIn("one to three", self.refused("--name", "pilot", *app, *four))
+
+    def test_scope_outside_the_pilot_is_named(self):
+        good = {"permissions": {"contents": "read", "metadata": "read"}, "repository_selection": "selected"}
+        repositories = {1: "a/b"}
+        self.assertIsNone(pilot.scope_problem(good, repositories, repositories))
+        for installation, installed, configured in (
+                (dict(good, permissions={"contents": "write"}), repositories, repositories),
+                (dict(good, permissions={"secrets": "read"}), repositories, repositories),
+                (dict(good, repository_selection="all"), repositories, repositories),
+                ({}, repositories, repositories),
+                (good, {1: "a/b", 2: "a/c"}, repositories),
+                (good, {1: "a/other"}, repositories),
+                (good, {i: f"a/{i}" for i in range(4)}, {i: f"a/{i}" for i in range(4)})):
+            self.assertIsNotNone(pilot.scope_problem(installation, installed, configured))
+
+    def test_the_pilot_ends_on_its_date(self):
+        with mock.patch("time.time", return_value=pilot.END - 1):
+            require_open({"pilot": True})
+        with mock.patch("time.time", return_value=pilot.END):
+            require_open({})
+            with self.assertRaises(SystemExit):
+                require_open({"pilot": True})
 
     def test_a_private_file_is_owner_only_and_never_overwritten(self):
         with tempfile.TemporaryDirectory() as directory:
