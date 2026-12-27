@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run a persistent CAP instance on one machine with Docker.
 
-The provider is the GitHub emulator, with synthetic data only: the repository's rules allow no real credential
-until qualification, so there is no way here to configure one.
+By default the provider is the GitHub emulator, with synthetic data. `--github-app` is the owner's read-only
+pilot (docs/security/pilot-real-use.md): only the owner runs it, within the limits written there.
 """
 import argparse
 import json
@@ -10,12 +10,14 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import time
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
+from cap import pilot  # noqa: E402
 from run import VOLUMES, Lab, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
@@ -39,11 +41,25 @@ def create_private(path):
         raise SystemExit(f"{path.name} already exists; it is never overwritten") from None
 
 
+EMULATOR_URL = "http://provider:8081"
+
+
+def require_open(config):
+    if config.get("pilot") and time.time() >= pilot.END:
+        raise SystemExit("cap: the pilot ended on 2027-01-31; destroy the instance and delete the App key")
+
+
 class Instance(Lab):
-    def __init__(self, name):
+    def __init__(self, name, config=None, pem=None):
         if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,30}", name):
             raise SystemExit("--name must be lower-case letters, digits and hyphens")
-        super().__init__(EMULATOR)
+        config = config or EMULATOR
+        api_url = config.get("api_url", EMULATOR_URL)
+        if api_url not in (EMULATOR_URL, pilot.GITHUB):
+            raise SystemExit("cap: unknown provider")
+        if api_url == pilot.GITHUB and name != "pilot":  # Here, so that restore obeys it too.
+            raise SystemExit("cap: the pilot allows one instance, named pilot (--name pilot)")
+        super().__init__(config, pem, api_url, egress=api_url == pilot.GITHUB)
         self.id = "cap-live-" + name
         self.image = self.id + ":local"
 
@@ -61,9 +77,11 @@ class Instance(Lab):
         for network in ("ingress", "backend"):
             if not self.exists("network", network):
                 docker("network", "create", "--internal", self.name(network))
+        if self.egress and not self.exists("network", "egress"):
+            docker("network", "create", self.name("egress"))
 
-    def one_shot(self, command, stdin=None, extra=(), mounts=()):
-        result = self.run("deploy", ["backend"], mounts, ["cap.deploy", command], detach=False, extra=extra,
+    def one_shot(self, command, stdin=None, extra=(), mounts=(), networks=("backend",)):
+        result = self.run("deploy", list(networks), mounts, ["cap.deploy", command], detach=False, extra=extra,
                           stdin=stdin)
         if result.returncode:
             raise SystemExit("cap: " + (result.stderr.strip().splitlines() or ["failed"])[-1])
@@ -74,9 +92,10 @@ class Instance(Lab):
 
     def services(self):
         """Create the long-running containers over volumes that are already enrolled."""
-        self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
-        self.persist("provider")
-        self.run("broker", ["ingress", "backend"],
+        if not self.egress:
+            self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
+            self.persist("provider")
+        self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
                  [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
                   ("admin", "ro")],
                  ["cap.broker"], extra=("--env", "BAO_URL=https://bao:8200", "--env", "CAP_RENEW_CUSTODY_TOKEN=1",
@@ -105,11 +124,24 @@ class Instance(Lab):
         self.custody_ca = self.node()
         every = [(v, "rw") for v in ENROLLED]
         with output:
-            share = self.one_shot("enroll", mounts=every,
+            share = self.one_shot("enroll-import" if self.pem else "enroll", mounts=every,
+                                  stdin=self.pem.decode() if self.pem else None,
                                   extra=[*self.environment, "--env", "CAP_CUSTODY_CA=" + self.custody_ca])
             output.write(share.encode())
         self.services()
         self.ready()
+        if self.config.get("pilot"):
+            try:
+                self.one_shot("verify-app", mounts=[("registry", "ro"), ("broker", "ro")],
+                              networks=["backend"] + (["egress"] if self.egress else []),
+                              extra=["--env", f"PROVIDER_URL={self.api_url}"])
+            except SystemExit:
+                self.destroy()  # An App outside the pilot leaves no instance and no copy of its key behind.
+                share_file.unlink()
+                raise
+
+    def enrolled_config(self):
+        return json.loads(self.one_shot("provider-config", mounts=[("registry", "ro")]))
 
     def ready(self):
         probe = "import socket;socket.create_connection(('127.0.0.1',8080),1)"
@@ -122,6 +154,7 @@ class Instance(Lab):
     def start(self, share_file):
         if not self.parts():
             raise SystemExit("no such instance; run init")
+        require_open(self.enrolled_config())
         for part in self.parts():
             docker("start", self.name(part))
         share = outside_repository(share_file).read_text(encoding="utf-8")
@@ -140,9 +173,14 @@ class Instance(Lab):
         return reply
 
     def grant(self, repository_id, hours, operations, budget):
+        config = self.enrolled_config()
+        require_open(config)
+        expires = int(time.time() + hours * 3600)
+        if config.get("pilot"):
+            expires = min(expires, pilot.END)
         task = {"id": "task-" + uuid.uuid4().hex[:12], "principal": "agent", "project": "local",
                 "environment": "live", "operations": operations, "repository_ids": [repository_id],
-                "expires_at": int(time.time() + hours * 3600), "max_operations": budget}
+                "expires_at": expires, "max_operations": budget}
         self.change({"action": "grant_task", "task": task})
         return task["id"]
 
@@ -197,9 +235,36 @@ class Instance(Lab):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in KEPT:
             docker("volume", "rm", "--force", self.name(volume), check=False)
-        for network in ("ingress", "backend"):
+        for network in ("ingress", "backend", "egress"):
             docker("network", "rm", self.name(network), check=False)
         docker("image", "rm", "--force", self.image, check=False)
+
+
+def backup_config(file):
+    """The provider configuration inside a backup: the restored instance talks to the same one."""
+    with tarfile.open(file) as archive:
+        return json.load(archive.extractfile("registry/provider.json"))
+
+
+def pilot_settings(args):
+    needed = (args.app_id, args.installation_id, args.key_file, args.repository)
+    if not all(needed):
+        raise SystemExit("--github-app needs --app-id, --installation-id, --key-file and --repository ID=owner/name")
+    if not args.rehearsal and args.name != "pilot":
+        raise SystemExit("the pilot allows one instance, named pilot (--name pilot)")
+    try:
+        repositories = {str(int(i)): name for i, name in (item.split("=", 1) for item in args.repository)}
+    except ValueError:
+        raise SystemExit("--repository takes ID=owner/name") from None
+    if len(repositories) != len(args.repository) or len(repositories) > pilot.MAX_REPOSITORIES:
+        raise SystemExit("the pilot allows one to three different repositories")
+    config = {"app_id": args.app_id, "installation_id": args.installation_id, "repositories": repositories,
+              "pilot": True, "api_url": EMULATOR_URL if args.rehearsal else pilot.GITHUB}
+    if args.rehearsal:
+        config["installed_repository_ids"] = [int(i) for i in repositories
+                                              if int(i) != args.rehearsal_not_installed]
+    require_open(config)
+    return config, outside_repository(args.key_file).read_bytes()
 
 
 def main(argv=None):
@@ -208,6 +273,13 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     init = commands.add_parser("init")
     init.add_argument("--share-file", required=True)
+    init.add_argument("--github-app", action="store_true", help="the owner only: the read-only pilot")
+    init.add_argument("--rehearsal", action="store_true", help="the pilot's path against the emulator")
+    init.add_argument("--rehearsal-not-installed", type=int, help=argparse.SUPPRESS)
+    init.add_argument("--app-id", type=int)
+    init.add_argument("--installation-id", type=int)
+    init.add_argument("--key-file")
+    init.add_argument("--repository", action="append")
     commands.add_parser("start").add_argument("--share-file", required=True)
     commands.add_parser("stop")
     grant = commands.add_parser("grant")
@@ -227,7 +299,13 @@ def main(argv=None):
     commands.add_parser("destroy").add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(argv)
 
-    instance = Instance(args.name)
+    config, pem = None, None
+    if args.command == "init" and args.github_app:
+        config, pem = pilot_settings(args)
+    elif args.command == "restore":
+        config = backup_config(outside_repository(args.file))
+        require_open(config)
+    instance = Instance(args.name, config, pem)
     if args.command == "init":
         instance.init(args.share_file)
     elif args.command == "start":

@@ -72,6 +72,28 @@ def main():
             second = done.stdout.strip()
             done = cap("revoke", second)
             check("owner_revokes", done.returncode == 0 and "task_revoked" in read(second).stdout, done)
+
+            # The pilot's own path: an existing RSA key is imported and the App is checked, against the emulator.
+            cap("destroy", "--yes")
+            key = str(Path(directory) / "app.pem")
+            subprocess.run(["openssl", "genrsa", "-traditional", "-out", key, "2048"], check=True,
+                           capture_output=True)
+            app = ["--github-app", "--rehearsal", "--app-id", "424242", "--installation-id", "7777",
+                   "--key-file", key, "--repository", "1001=cap-lab/cap-sandbox-positive",
+                   "--repository", "1002=cap-lab/cap-sandbox-negative"]
+            refused = str(Path(directory) / "share-refused")
+            done = cap("init", "--share-file", refused, *app, "--rehearsal-not-installed", "1002")
+            check("app_that_differs_from_the_declaration_is_refused_and_removed",
+                  done.returncode != 0 and "differ" in done.stderr and not Path(refused).exists()
+                  and cap("start", "--share-file", share).returncode != 0, done)
+            pilot_share = str(Path(directory) / "share-pilot")
+            done = cap("init", "--share-file", pilot_share, *app)
+            check("pilot_path_imports_the_key_and_accepts_the_app", done.returncode == 0, done)
+            task = cap("grant", "--repository-id", "1001").stdout.strip()
+            done = read(task)
+            check("pilot_instance_reads_with_the_imported_key",
+                  done.returncode == 0 and "revoked_confirmed" in done.stdout, done)
+            check("app_key_is_not_in_any_output", "PRIVATE KEY" not in done.stdout + done.stderr)
         finally:
             cap("destroy", "--yes")
     left = subprocess.run(["docker", "volume", "ls", "--quiet", "--filter", f"name=cap-live-{name}"],

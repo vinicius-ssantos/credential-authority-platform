@@ -44,15 +44,42 @@ python deploy/cap.py restore ../cap-backup.tar --share-file ../cap-unseal-share
 - A restore brings back the policy of that moment: revoke again what you revoked afterwards.
 - Lost share: nothing is recoverable. Create a new instance and a new GitHub App key.
 
-## No real credentials
+## The pilot with a real GitHub App (owner only)
 
-The repository rules allow synthetic credentials only until qualification (AGENTS.md), so this tool cannot be
-pointed at real GitHub. Adding that needs your decision recorded in the rules first.
+Read [the pilot's scope](../docs/security/pilot-real-use.md) first. It ends on 2027-01-31; after that the tool
+refuses `init`, `start`, `grant` and `restore`. No agent runs these steps or sees the files.
+
+1. Rehearse once with the synthetic steps above, then `destroy --yes` that instance.
+2. At GitHub, Settings, Developer settings, GitHub Apps, New GitHub App: no webhook; repository permissions
+   **Contents: Read-only** (Metadata is added by GitHub) and nothing else; "Only on this account".
+3. Generate a private key and save the `.pem` outside the repository. Note the App ID.
+4. Install the App with **Only select repositories** (one to three, none with secrets). The number at the end of
+   the installation's page address is the installation ID.
+5. Get each repository's numeric ID: `gh api repos/OWNER/NAME --jq .id`.
+6. Enroll:
+
+```bash
+python deploy/cap.py --name pilot init --share-file ../cap-share --github-app --app-id APP --installation-id INST --key-file ../app.pem --repository ID=OWNER/NAME
+```
+
+7. Delete the `.pem` (custody holds it, not exportable) and move the share to another device.
+
+`init` asks GitHub what the App can reach and removes the instance if it is more than the pilot allows. Then:
+
+```bash
+python deploy/cap.py --name pilot grant --repository-id ID --hours 1
+```
+
+```bash
+python deploy/cap.py --name pilot read --task TASK --repository-id ID --path README.md
+```
+
+To end it: `python deploy/cap.py --name pilot destroy --yes`, and delete the App at GitHub.
 
 ## Limits you accept
 
 - **The agent must not have Docker or your user account.** Anyone who has them can read the volumes, take the
   administrator key and grant itself anything. On a single account this separation does not exist.
 - One machine, one operator, one unseal share: no independent recovery (#9) and no production qualification (#29).
-- NOT_TESTED: Windows and macOS hosts, weeks of uptime, token renewal
+- NOT_TESTED: real GitHub through this tool, Windows and macOS hosts, weeks of uptime, token renewal
   over days, a reboot of the host.
