@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""A whole instance life with real containers and the emulator: init, use, restart, backup, loss, restore."""
+import json
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "lab"))
+from scope import scope  # noqa: E402
+
+
+def main():
+    name = f"test-{scope()}{uuid.uuid4().hex[:6]}"[:31]
+    checks = {}
+
+    def cap(*arguments):
+        return subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name, *arguments],
+                              capture_output=True, text=True, timeout=900)
+
+    def check(label, condition, done=None):
+        checks[label] = "PASS" if condition else "FAIL"
+        detail = "" if condition or done is None else f" rc={done.returncode} {(done.stdout + done.stderr)[-500:]}"
+        print(checks[label], label, detail, flush=True)
+
+    with tempfile.TemporaryDirectory() as directory:
+        share, other, backup = (str(Path(directory) / n) for n in ("share", "wrong", "backup.tar"))
+        try:
+            done = cap("init", "--share-file", share)
+            check("init_creates_an_instance", done.returncode == 0 and Path(share).is_file(), done)
+
+            def read(task, path="README.md"):
+                return cap("read", "--task", task, "--repository-id", "1001", "--path", path)
+
+            done = read("task-none")
+            check("nothing_is_granted_at_start", done.returncode == 1 and "unknown_task" in done.stdout, done)
+            # Four operations: the read refused by sealed custody is admitted by policy, so it counts too.
+            done = cap("grant", "--repository-id", "1001", "--operations", "4")
+            task = done.stdout.strip()
+            check("owner_grants_a_task", done.returncode == 0 and task.startswith("task-"), done)
+            done = read(task)
+            check("agent_reads_through_the_broker",
+                  done.returncode == 0 and "revoked_confirmed" in done.stdout, done)
+
+            done = cap("stop")
+            check("instance_stops", done.returncode == 0 and read(task).returncode != 0, done)
+            Path(other).write_text("A" * 43 + "=")
+            done = cap("start", "--share-file", other)
+            check("wrong_share_does_not_unseal", done.returncode != 0, done)
+            done = read(task)
+            check("sealed_custody_reads_nothing", done.returncode == 1 and "custody_unavailable" in done.stdout, done)
+            done = cap("start", "--share-file", share)
+            started = done.returncode == 0
+            done = read(task)
+            check("policy_and_audit_survive_a_restart", started and done.returncode == 0, done)
+
+            done = cap("backup", backup)
+            check("cold_backup", done.returncode == 0 and Path(backup).stat().st_size > 0, done)
+            check("share_is_not_in_the_backup", Path(share).read_text().encode() not in Path(backup).read_bytes())
+            done = cap("destroy", "--yes")
+            check("instance_is_destroyed", done.returncode == 0 and read(task).returncode != 0, done)
+            done = cap("restore", backup, "--share-file", share)
+            check("restore_from_backup_and_share", done.returncode == 0, done)
+            done = read(task)
+            check("restored_instance_keeps_the_grant", done.returncode == 0, done)
+            done = read(task)
+            check("budget_used_before_the_backup_still_counts",
+                  done.returncode == 1 and "budget_exhausted" in done.stdout, done)
+            done = cap("grant", "--repository-id", "1001")
+            second = done.stdout.strip()
+            done = cap("revoke", second)
+            check("owner_revokes", done.returncode == 0 and "task_revoked" in read(second).stdout, done)
+        finally:
+            cap("destroy", "--yes")
+    left = subprocess.run(["docker", "volume", "ls", "--quiet", "--filter", f"name=cap-live-{name}"],
+                          capture_output=True, text=True).stdout.split()
+    check("nothing_is_left", not left)
+    failed = [k for k, v in checks.items() if v != "PASS"]
+    print(json.dumps({"status": "FAIL" if failed else "PASS", "passed": len(checks) - len(failed), "failed": failed}))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

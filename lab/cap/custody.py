@@ -27,7 +27,7 @@ def call(method, url, body=None, token=None, timeout=15):
     return request_json(method, url, body, headers, timeout=timeout, context=context())
 
 
-def pki(names):
+def pki(names, lifetime=datetime.timedelta(hours=2)):
     """A one-run CA and server certificate. The CA private key is never written anywhere."""
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
@@ -41,7 +41,7 @@ def pki(names):
     def build(subject, public_key, extensions):
         builder = (x509.CertificateBuilder().subject_name(subject).issuer_name(authority).public_key(public_key)
                    .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=1))
-                   .not_valid_after(now + datetime.timedelta(hours=2))
+                   .not_valid_after(now + lifetime)
                    .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(authority_key.public_key()), False)
                    .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), False))
         for extension, critical in extensions:
@@ -190,6 +190,8 @@ def main(argv):
     command = argv[0]
     if command == "pki":
         return print(json.dumps(pki(argv[1:])))
+    if command == "pki-persistent":
+        return print(json.dumps(pki(argv[1:], datetime.timedelta(days=365))))
     if command == "snapshot":
         return print(json.dumps(snapshot(os.environ["BAO_URL"])))
     if command == "judge-restored":
