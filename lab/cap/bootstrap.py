@@ -61,7 +61,7 @@ def write(path, data):
     Path(path).chmod(0o600)
 
 
-def certificate_authority():
+def certificate_authority(lifetime=datetime.timedelta(hours=2)):
     """A throwaway lab CA. Its private key exists only inside the enrollment process."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "cap-lab-ca")])
@@ -70,7 +70,7 @@ def certificate_authority():
     def build(subject, public_key, extensions):
         builder = (x509.CertificateBuilder().subject_name(subject).issuer_name(name).public_key(public_key)
                    .serial_number(x509.random_serial_number()).not_valid_before(now - datetime.timedelta(minutes=1))
-                   .not_valid_after(now + datetime.timedelta(hours=2))
+                   .not_valid_after(now + lifetime)
                    .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), False)
                    .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), False))
         for extension, critical in extensions:

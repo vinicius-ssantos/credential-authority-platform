@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lab.scope import scope
 
-PREFIXES = ("cap-lab-", "cap-discover-")
+PREFIXES = ("cap-lab-", "cap-discover-", "cap-live-test-")
 KINDS = (("container", ("ls", "--all", "--format", "{{.Names}}"), ("rm", "--force", "--volumes")),
          ("volume", ("ls", "--format", "{{.Name}}"), ("rm", "--force")),
          ("network", ("ls", "--format", "{{.Name}}"), ("rm",)),

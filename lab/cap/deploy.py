@@ -1,0 +1,108 @@
+"""Enrollment for a persistent single-machine instance: one agent, one administrator, no tasks."""
+import datetime
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+from . import custody
+from .audit import AuditLog
+from .bootstrap import (ADMIN_ISSUER, BAO, ISSUER, SIGNER_POLICY, bao, certificate_authority, keypair,
+                        wait_for_bao, write)
+from .registry import digest, load_policy, serialize
+from .state import State
+
+LIFETIME = datetime.timedelta(days=365)
+# The longest period the server allows by default. An instance left off longer must be restored or re-created.
+PERIOD = "768h"
+RENEW_POLICY = SIGNER_POLICY + 'path "auth/token/renew-self" { capabilities = ["update"] }\n'
+AGENT = {"subject": "agent", "project": "local", "environment": "live"}
+
+
+def identities():
+    from cryptography import x509
+
+    authority, issue = certificate_authority(LIFETIME)
+    write("/vol/registry/ca.crt", authority)
+    write("/vol/client/ca.crt", authority)
+    certificate, key = issue("broker", x509.DNSName("broker"), x509.ExtendedKeyUsageOID.SERVER_AUTH)
+    write("/vol/broker/tls.crt", certificate)
+    write("/vol/broker/tls.key", key)
+    san = "spiffe://cap/{project}/{environment}/{subject}".format(**AGENT)
+    certificate, key = issue("agent", x509.UniformResourceIdentifier(san), x509.ExtendedKeyUsageOID.CLIENT_AUTH)
+    write("/vol/client/agent.crt", certificate)
+    write("/vol/client/agent.tls-key", key)
+    private, public = keypair()
+    write("/vol/client/agent.pem", private)
+    registry = {"version": 1, "bindings": [dict(AGENT, issuer=ISSUER, san=san, enabled=True,
+                                                keys=[{"public_key": public, "not_after": None}])]}
+    write("/vol/registry/registry.json", serialize(registry))
+    private, public = keypair()
+    write("/vol/adminkey/admin.pem", private)
+    write("/vol/admin/admins.json", json.dumps({"admins": [
+        {"issuer": ADMIN_ISSUER, "subject": "owner", "keys": [{"public_key": public, "not_after": None}]}]}))
+    write("/vol/admin/audit.jsonl", "")
+    rules = {"version": 1, "tasks": []}
+    write("/vol/registry/policy.json", serialize(rules))
+    for kind, document in (("registry", registry), ("policy", rules)):
+        AuditLog("/vol/admin/audit.jsonl").append({"event": kind + "_change", "admin": "enrollment", "jti": "-",
+                                                  "version": 1, "digest": digest(document), kind: document})
+
+
+def enroll():
+    """Prints the unseal share once, as the only line of output, and never stores it."""
+    config = json.loads(os.environ["CAP_PROVIDER_CONFIG"])
+    config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
+    write(custody.CA, os.environ["CAP_CUSTODY_CA"])
+    wait_for_bao()
+    init = bao("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1})
+    share, root = init["keys_base64"][0], init["root_token"]
+    bao("PUT", "sys/unseal", {"key": share})
+    for _ in range(60):
+        if custody.call("GET", BAO + "/v1/sys/health")[0] == 200:
+            break
+        time.sleep(0.5)
+    bao("POST", "sys/mounts/transit", {"type": "transit"}, root)
+    bao("POST", "transit/keys/cap-app", {"type": "rsa-2048", "exportable": False}, root)
+    key = bao("GET", "transit/keys/cap-app", token=root)["data"]["keys"]["1"]["public_key"]
+    write("/vol/registry/provider.json", json.dumps(config))
+    write("/vol/provider/app-public.pem", key)
+    write(custody.LEDGER, "")
+    custody.note({"event": "key_baseline", "public_key": key})
+    bao("PUT", "sys/policies/acl/cap-signer", {"policy": RENEW_POLICY}, root)
+    write("/vol/broker/bao-token", bao(
+        "POST", "auth/token/create-orphan",
+        {"policies": ["cap-signer"], "no_default_policy": True, "period": PERIOD, "renewable": True},
+        root)["auth"]["client_token"])
+    bao("POST", "auth/token/revoke-self", token=root)
+    identities()
+    write("/vol/control/containment.json", json.dumps({"disabled_principals": []}))
+    write("/vol/control/checkpoint", "0 -")
+    write("/vol/audit/audit.jsonl", "")
+    State("/vol/state/state.sqlite", AuditLog("/vol/audit/audit.jsonl"), "/vol/control/checkpoint").create()
+    print(share)
+
+
+def unseal(share):
+    wait_for_bao()
+    for _ in range(60):
+        status, body = custody.call("PUT", BAO + "/v1/sys/unseal", {"key": share})
+        if status == 400:
+            raise SystemExit("deploy: the unseal share was refused")
+        if status == 200 and custody.call("GET", BAO + "/v1/sys/health")[0] == 200:
+            return print("unsealed")
+        time.sleep(0.5)
+    raise SystemExit("deploy: custody did not become active")
+
+
+if __name__ == "__main__":
+    command = sys.argv[1]
+    if command == "enroll":
+        enroll()
+    elif command == "unseal":
+        unseal(sys.stdin.read().strip())
+    elif command == "policy-version":
+        print(load_policy()["version"])
+    else:
+        raise SystemExit("unknown command")

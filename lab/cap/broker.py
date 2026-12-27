@@ -3,6 +3,7 @@ import json
 import os
 import ssl
 import sys
+import threading
 import time
 import uuid
 from datetime import datetime
@@ -230,6 +231,21 @@ def tls_context(certificate, key, authority):
     return context
 
 
+RENEW_SECONDS = 6 * 3600
+
+
+def renew_custody_token(bao_url, token):
+    """A persistent broker keeps its periodic signing token alive. A sealed or absent custody is retried."""
+    while True:
+        try:
+            status, _ = custody.call("POST", bao_url + "/v1/auth/token/renew-self", {}, token)
+        except OSError:
+            status = None
+        if status != 200:
+            print("custody_token_not_renewed", status, flush=True)
+        time.sleep(RENEW_SECONDS if status == 200 else 60)
+
+
 def serve(broker, context):
     class Handler(JsonHandler):
         def do_POST(self):
@@ -265,6 +281,9 @@ def main():
         broker.recover_open_grants()
     except Deny as denial:
         print("startup_quarantine", denial.reason, flush=True)
+    if os.environ.get("CAP_RENEW_CUSTODY_TOKEN"):
+        threading.Thread(target=renew_custody_token, daemon=True,
+                         args=(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip())).start()
     serve(broker, tls_context("/vol/broker/tls.crt", "/vol/broker/tls.key", "/vol/registry/ca.crt"))
 
 
