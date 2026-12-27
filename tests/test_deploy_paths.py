@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from deploy.cap import create_private, require_open
+from deploy.cap import Instance, create_private, require_open
 from lab.cap import pilot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +48,12 @@ class Paths(unittest.TestCase):
                 (good, {1: "a/other"}, repositories),
                 (good, {i: f"a/{i}" for i in range(4)}, {i: f"a/{i}" for i in range(4)})):
             self.assertIsNotNone(pilot.scope_problem(installation, installed, configured))
+
+    def test_a_real_provider_only_under_the_pilot_name(self):
+        config = {"pilot": True, "api_url": pilot.GITHUB}
+        Instance("pilot", config)
+        with self.assertRaises(SystemExit):
+            Instance("second", config)  # As restore would build it from a pilot backup.
 
     def test_the_pilot_ends_on_its_date(self):
         with mock.patch("time.time", return_value=pilot.END - 1):

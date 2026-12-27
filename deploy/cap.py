@@ -57,6 +57,8 @@ class Instance(Lab):
         api_url = config.get("api_url", EMULATOR_URL)
         if api_url not in (EMULATOR_URL, pilot.GITHUB):
             raise SystemExit("cap: unknown provider")
+        if api_url == pilot.GITHUB and name != "pilot":  # Here, so that restore obeys it too.
+            raise SystemExit("cap: the pilot allows one instance, named pilot (--name pilot)")
         super().__init__(config, pem, api_url, egress=api_url == pilot.GITHUB)
         self.id = "cap-live-" + name
         self.image = self.id + ":local"
