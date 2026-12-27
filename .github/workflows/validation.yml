@@ -64,6 +64,8 @@ jobs:
         run: exec python -B lab/discovery_test.py
       - name: Qualify short-lived PostgreSQL logins
         run: exec python -B lab/postgres.py
+      - name: Admit commits only with automated qualification
+        run: exec python -B lab/merge_gate.py
       - name: Sweep anything an interrupted step left
         if: always()
         run: python -B lab/sweep.py
