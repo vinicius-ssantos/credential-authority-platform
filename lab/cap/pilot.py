@@ -18,7 +18,8 @@ def scope_problem(installation, installed, configured):
         if set(permissions) - ALLOWED or any(level != "read" for level in permissions.values()):
             return "the App has permissions beyond read-only contents and metadata"
         if installation["repository_selection"] != "selected":
-            return "the App is installed on all repositories"
+            return ("the App is installed on all repositories; at GitHub, edit the installation and choose "
+                    "Only select repositories")
     except (KeyError, TypeError, AttributeError):
         return "the installation could not be read"
     if not 0 < len(configured) <= MAX_REPOSITORIES:

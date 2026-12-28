@@ -83,5 +83,6 @@ To end it: `python deploy/cap.py --name pilot destroy --yes`, and delete the App
 - **The agent must not have Docker or your user account.** Anyone who has them can read the volumes, take the
   administrator key and grant itself anything. On a single account this separation does not exist.
 - One machine, one operator, one unseal share: no independent recovery (#9) and no production qualification (#29).
-- NOT_TESTED: real GitHub through this tool, macOS hosts, weeks of uptime, token renewal
-  over days, a reboot of the host.
+- One real content read through the pilot ([evidence](../docs/security/pilot-evidence.md)). NOT_TESTED with the
+  real App: restart, backup, restore and revocation; in general: macOS hosts, weeks of uptime, token renewal over
+  days, a reboot of the host.
