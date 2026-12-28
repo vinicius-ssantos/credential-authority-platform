@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
 from cap import pilot  # noqa: E402
-from run import VOLUMES, Lab, docker  # noqa: E402
+from run import VOLUMES, Lab, create_network, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
 ENROLLED = tuple(v for v in KEPT if v != "bao")
@@ -83,9 +83,9 @@ class Instance(Lab):
     def networks(self):
         for network in ("ingress", "backend"):
             if not self.exists("network", network):
-                docker("network", "create", "--internal", self.name(network))
+                create_network(self.name(network), internal=True)
         if self.egress and not self.exists("network", "egress"):
-            docker("network", "create", self.name("egress"))
+            create_network(self.name("egress"), internal=False)
 
     def one_shot(self, command, stdin=None, extra=(), mounts=(), networks=("backend",)):
         result = self.run("deploy", list(networks), mounts, ["cap.deploy", command], detach=False, extra=extra,
