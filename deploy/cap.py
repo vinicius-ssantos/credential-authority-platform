@@ -333,7 +333,8 @@ def main(argv=None):
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
         task = instance.grant(args.repository_id, args.hours, operations, args.operations)
         print(task)
-        print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id} --path FILE",
+        path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
+        print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id}{path}",
               file=sys.stderr)
     elif args.command == "revoke":
         instance.change({"action": "revoke_task", "task_id": args.task})

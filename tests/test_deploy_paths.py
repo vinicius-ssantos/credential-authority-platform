@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import stat
 import subprocess
@@ -72,6 +74,14 @@ class Paths(unittest.TestCase):
             self.assertIn("no instance named main", str(raised.exception))
             one_shot.assert_not_called()
             run.assert_not_called()
+
+    def test_the_read_hint_asks_only_for_what_was_granted(self):
+        for extra, hinted in (([], True), (["--metadata-only"], False)):
+            with mock.patch.object(Instance, "require"), mock.patch.object(Instance, "grant", return_value="task-x"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                main(["grant", "--repository-id", "1", *extra])
+            self.assertEqual(out.getvalue(), "task-x\n")
+            self.assertEqual("--path" in err.getvalue(), hinted)
 
     def test_a_real_provider_only_under_the_pilot_name(self):
         config = {"pilot": True, "api_url": pilot.GITHUB}
