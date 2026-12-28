@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "devDependencies": {
-    "@fission-ai/openspec": "2.1.0"
+    "@fission-ai/openspec": "2.4.2"
   }
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Qualify short-lived PostgreSQL credentials from OpenBao's database engine in a disposable lab.
 
-Everything is synthetic. Custody runs in development mode (in memory, no TLS): this qualifies the
+Everything is synthetic. Connections to the database require TLS with a verified server name. Custody runs in
+development mode (in memory, its own API without TLS): this qualifies the
 database grant contract only, not custody hardening (see run.py) and not a CAP broker integration.
 """
 import json
@@ -18,11 +19,26 @@ from scope import scope
 POSTGRES_IMAGE = "postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
 NOT_TESTED = [
     "CAP broker integration: identity, task policy and audit do not cover database grants",
-    "TLS to PostgreSQL or to custody; custody storage, seal and backup for this engine",
+    "TLS to custody, certificate rotation and client certificates; custody storage, seal and backup for this engine",
     "Managed PostgreSQL services, replicas, connection poolers and other major versions",
     "Row level security, functions with elevated rights and extensions",
     "Independent human review and production qualification",
 ]
+# Certificates come from a throwaway CA in the lab's custody (the database image has no openssl). Only TLS
+# connections are admitted: the file has no plain "host" line.
+SERVER = """
+set -e
+mkdir -m 755 /tmp/tls && cd /tmp/tls
+printf '%s\\n' "$TLS_CA" > ca.crt
+printf '%s\\n' "$TLS_OTHER_CA" > other.crt
+printf '%s\\n' "$TLS_CERT" > server.crt
+printf '%s\\n' "$TLS_KEY" > server.key
+unset TLS_KEY
+printf 'local all all trust\\nhostssl all all all scram-sha-256\\n' > hba
+chown postgres server.key server.crt hba && chmod 600 server.key && chmod 644 ca.crt other.crt server.crt hba
+exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/tmp/tls/server.crt \\
+  -c ssl_key_file=/tmp/tls/server.key -c hba_file=/tmp/tls/hba
+"""
 SETUP = """
 CREATE TABLE items (id int primary key, label text);
 INSERT INTO items VALUES (1, 'synthetic fixture row');
@@ -75,16 +91,31 @@ class Database:
     def up(self):
         docker("network", "create", "--internal", self.id)
         os.environ.update(POSTGRES_PASSWORD=self.superuser, BAO_DEV_ROOT_TOKEN_ID=self.root)
-        docker("run", "--detach", "--name", self.name("postgres"), "--network", self.id,
-               "--network-alias", "postgres", "--env", "POSTGRES_PASSWORD", "--env", "POSTGRES_DB=app",
-               POSTGRES_IMAGE)
         docker("run", "--detach", "--name", self.name("bao"), "--network", self.id, "--network-alias", "bao",
                "--env", "BAO_DEV_ROOT_TOKEN_ID", BAO_IMAGE, "server", "-dev", "-dev-listen-address=0.0.0.0:8200")
-        self.wait(lambda: self.sql(self.superuser, "postgres", "SELECT 1").returncode == 0, "postgres")
         self.wait(lambda: self.bao(self.root, "status").returncode == 0, "custody")
+        self.certificates()
+        docker("run", "--detach", "--name", self.name("postgres"), "--network", self.id,
+               "--network-alias", "postgres", "--env", "POSTGRES_PASSWORD", "--env", "POSTGRES_DB=app",
+               "--env", "TLS_CA", "--env", "TLS_OTHER_CA", "--env", "TLS_CERT", "--env", "TLS_KEY",
+               "--entrypoint", "sh", POSTGRES_IMAGE, "-c", SERVER)
+        self.wait(lambda: self.sql(self.superuser, "postgres", "SELECT 1").returncode == 0, "postgres")
         done = self.sql(self.superuser, "postgres", SETUP, variables={"manager": self.manager})
         if done.returncode:
             raise RuntimeError("database setup failed: " + self.redact(done.stderr[-400:]))
+
+    def certificates(self):
+        """Two independent CAs, and a server certificate from the first."""
+        for mount in ("ca", "other"):
+            self.admin("secrets", "enable", f"-path={mount}", "pki")
+            made = json.loads(self.admin("write", "-format=json", f"{mount}/root/generate/internal",
+                                         f"common_name=cap-lab-{mount}", "ttl=24h"))
+            os.environ["TLS_CA" if mount == "ca" else "TLS_OTHER_CA"] = made["data"]["certificate"]
+        self.admin("write", "ca/roles/server", "allowed_domains=postgres", "allow_bare_domains=true")
+        issued = json.loads(self.admin("write", "-format=json", "ca/issue/server", "common_name=postgres",
+                                       "ttl=12h"))["data"]
+        os.environ.update(TLS_CERT=issued["certificate"], TLS_KEY=issued["private_key"])
+        self.secrets.add(issued["private_key"])
 
     def wait(self, ready, what):
         for _ in range(60):
@@ -93,10 +124,11 @@ class Database:
             time.sleep(1)
         raise RuntimeError(what + " not ready")
 
-    def sql(self, password, user, statement, database="app", variables=None):
+    def sql(self, password, user, statement, database="app", variables=None, mode="verify-full", ca="ca"):
         """Password login over the network (never the trusted loopback); the password travels on stdin."""
         settings = "".join(f"\\set {k} '{v}'\n" for k, v in (variables or {}).items())
-        return docker("exec", "--interactive", self.name("postgres"), "sh", "-c",
+        return docker("exec", "--interactive", "--env", "PGSSLMODE=" + mode,
+                      "--env", f"PGSSLROOTCERT=/tmp/tls/{ca}.crt", self.name("postgres"), "sh", "-c",
                       'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -q -At -v ON_ERROR_STOP=1 '
                       f'-h postgres -U "$1" -d "$2"', "sh", user, database,
                       stdin=f"{password}\n{settings}{statement}\n", check=False, timeout=60)
@@ -114,10 +146,22 @@ class Database:
 
     def configure(self):
         self.admin("secrets", "enable", "database")
-        self.admin("write", "database/config/app", "-", stdin=json.dumps({
-            "plugin_name": "postgresql-database-plugin", "allowed_roles": "reader,short,other",
-            "connection_url": "postgresql://{{username}}:{{password}}@postgres:5432/app?sslmode=disable",
-            "username": "cap_vault", "password": self.manager}))
+        for ca in ("ca", "other"):
+            pem = os.environ["TLS_CA" if ca == "ca" else "TLS_OTHER_CA"] + "\n"
+            docker("exec", "--interactive", self.name("bao"), "sh", "-c", f"cat > /tmp/{ca}.crt", stdin=pem)
+
+        def connection(options):
+            return json.dumps({
+                "plugin_name": "postgresql-database-plugin", "allowed_roles": "reader,short,other",
+                "connection_url": "postgresql://{{username}}:{{password}}@postgres:5432/app?" + options,
+                "username": "cap_vault", "password": self.manager})
+        for label, options in (("custody_refuses_an_unverified_server", "sslmode=verify-full&sslrootcert=/tmp/other.crt"),
+                               ("custody_cannot_connect_without_tls", "sslmode=disable")):
+            done = self.bao(self.root, "write", "database/config/app", "-", stdin=connection(options))
+            expected = "certificate" if "verify" in options else "no pg_hba.conf entry"
+            self.check(label, done.returncode != 0 and expected in done.stderr, done.stderr)
+        self.admin("write", "database/config/app", "-",
+                   stdin=connection("sslmode=verify-full&sslrootcert=/tmp/ca.crt"))
         for role, ttl, maximum in (("reader", "60s", "120s"), ("short", "8s", "8s"), ("other", "60s", "60s")):
             self.admin("write", f"database/roles/{role}", "-", stdin=json.dumps({
                 "db_name": "app", "creation_statements": [CREATE], "revocation_statements": REVOKE,
@@ -148,7 +192,8 @@ class Database:
         """A connection held open in the background."""
         already = self.sessions(user)
         process = subprocess.Popen(
-            ["docker", "exec", "--interactive", self.name("postgres"), "sh", "-c",
+            ["docker", "exec", "--interactive", "--env", "PGSSLMODE=verify-full",
+             "--env", "PGSSLROOTCERT=/tmp/tls/ca.crt", self.name("postgres"), "sh", "-c",
              'IFS= read -r PGPASSWORD; export PGPASSWORD; exec psql -X -q -At -h postgres -U "$1" -d app', "sh", user],
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
         process.stdin.write(f"{password}\nSELECT pg_sleep(300);\n")
@@ -189,6 +234,14 @@ def scenarios(lab):
     read = lab.sql(password, user, "SELECT label FROM items")
     lab.check("issued_login_reads_granted_table", read.stdout.strip() == "synthetic fixture row", read.stderr)
     lab.check("lifetime_is_the_role_ttl", duration == 60, duration)
+    encrypted = lab.sql(password, user, "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
+    lab.check("issued_login_uses_tls", encrypted.stdout.strip() == "t", encrypted.stderr)
+    plain = lab.sql(password, user, "SELECT 1", mode="disable")
+    lab.check("login_without_tls_refused", plain.returncode != 0 and "no pg_hba.conf entry" in plain.stderr,
+              plain.stderr)
+    foreign_ca = lab.sql(password, user, "SELECT 1", ca="other")
+    lab.check("client_refuses_an_unverified_server", foreign_ca.returncode != 0
+              and "certificate verify failed" in foreign_ca.stderr, foreign_ca.stderr)
     lab.check("wrong_password_refused", not lab.login(user, "not-the-password"))
     for label, statement in (("ungranted_table", "SELECT * FROM hidden"),
                              ("insert", "INSERT INTO items VALUES (2, 'x')"),
