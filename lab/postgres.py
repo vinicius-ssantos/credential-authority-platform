@@ -13,7 +13,7 @@ import sys
 import time
 import uuid
 
-from run import BAO_IMAGE, docker, revision
+from run import BAO_IMAGE, create_network, docker, revision
 from scope import scope
 
 POSTGRES_IMAGE = "postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
@@ -89,7 +89,7 @@ class Database:
         return text
 
     def up(self):
-        docker("network", "create", "--internal", self.id)
+        create_network(self.id, internal=True)
         os.environ.update(POSTGRES_PASSWORD=self.superuser, BAO_DEV_ROOT_TOKEN_ID=self.root)
         docker("run", "--detach", "--name", self.name("bao"), "--network", self.id, "--network-alias", "bao",
                "--env", "BAO_DEV_ROOT_TOKEN_ID", BAO_IMAGE, "server", "-dev", "-dev-listen-address=0.0.0.0:8200")
