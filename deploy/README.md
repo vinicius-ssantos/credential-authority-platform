@@ -4,7 +4,9 @@ What it does: an agent reads a file or the metadata of a GitHub repository witho
 You decide which repository, for how long and how many times. What it does **not** do: deliver secrets or
 environment variables to your programs.
 
-Needs Docker and Python 3.11 or later. Run from the repository root.
+Needs Docker and Python 3.11 or later. Run from the repository root. On Windows use `py` where this guide says
+`python`. An instance uses two Docker networks, the pilot three; on `all predefined address pools have been
+fully subnetted`, remove networks you no longer use (`docker network ls`).
 
 ## Try it with synthetic data
 
@@ -81,5 +83,5 @@ To end it: `python deploy/cap.py --name pilot destroy --yes`, and delete the App
 - **The agent must not have Docker or your user account.** Anyone who has them can read the volumes, take the
   administrator key and grant itself anything. On a single account this separation does not exist.
 - One machine, one operator, one unseal share: no independent recovery (#9) and no production qualification (#29).
-- NOT_TESTED: real GitHub through this tool, Windows and macOS hosts, weeks of uptime, token renewal
+- NOT_TESTED: real GitHub through this tool, macOS hosts, weeks of uptime, token renewal
   over days, a reboot of the host.

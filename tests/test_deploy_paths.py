@@ -49,6 +49,18 @@ class Paths(unittest.TestCase):
                 (good, {i: f"a/{i}" for i in range(4)}, {i: f"a/{i}" for i in range(4)})):
             self.assertIsNotNone(pilot.scope_problem(installation, installed, configured))
 
+    def test_a_failed_init_leaves_no_instance_and_no_share_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            share = Path(directory) / "share"
+            instance = Instance("main")
+            with mock.patch.object(instance, "exists", return_value=False), \
+                    mock.patch.object(instance, "build", side_effect=RuntimeError("no address pool")), \
+                    mock.patch.object(instance, "destroy") as destroy:
+                with self.assertRaises(RuntimeError):
+                    instance.init(share)
+            destroy.assert_called_once_with()
+            self.assertFalse(share.exists())
+
     def test_a_real_provider_only_under_the_pilot_name(self):
         config = {"pilot": True, "api_url": pilot.GITHUB}
         Instance("pilot", config)

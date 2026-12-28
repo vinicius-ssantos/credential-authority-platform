@@ -5,6 +5,7 @@ By default the provider is the GitHub emulator, with synthetic data. `--github-a
 pilot (docs/security/pilot-real-use.md): only the owner runs it, within the limits written there.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -118,27 +119,34 @@ class Instance(Lab):
         if self.exists("volume", "bao"):
             raise SystemExit("this instance already exists; destroy it first")
         output = create_private(share_file)  # Before enrolling: a share with nowhere to go would be lost.
-        self.build()
-        self.networks()
-        self.volumes()
-        self.custody_ca = self.node()
-        every = [(v, "rw") for v in ENROLLED]
-        with output:
-            share = self.one_shot("enroll-import" if self.pem else "enroll", mounts=every,
-                                  stdin=self.pem.decode() if self.pem else None,
-                                  extra=[*self.environment, "--env", "CAP_CUSTODY_CA=" + self.custody_ca])
-            output.write(share.encode())
-        self.services()
-        self.ready()
-        if self.config.get("pilot"):
-            try:
+        with self.all_or_nothing(share_file):
+            with output:
+                self.build()
+                self.networks()
+                self.volumes()
+                self.custody_ca = self.node()
+                every = [(v, "rw") for v in ENROLLED]
+                share = self.one_shot("enroll-import" if self.pem else "enroll", mounts=every,
+                                      stdin=self.pem.decode() if self.pem else None,
+                                      extra=[*self.environment, "--env", "CAP_CUSTODY_CA=" + self.custody_ca])
+                output.write(share.encode())
+            self.services()
+            self.ready()
+            if self.config.get("pilot"):
                 self.one_shot("verify-app", mounts=[("registry", "ro"), ("broker", "ro")],
                               networks=["backend"] + (["egress"] if self.egress else []),
                               extra=["--env", f"PROVIDER_URL={self.api_url}"])
-            except SystemExit:
-                self.destroy()  # An App outside the pilot leaves no instance and no copy of its key behind.
-                share_file.unlink()
-                raise
+
+    @contextlib.contextmanager
+    def all_or_nothing(self, *created):
+        """For an instance that did not exist: a failure leaves no half of it, no copy of a key, no new file."""
+        try:
+            yield
+        except BaseException:
+            self.destroy()
+            for file in created:
+                file.unlink(missing_ok=True)
+            raise
 
     def enrolled_config(self):
         return json.loads(self.one_shot("provider-config", mounts=[("registry", "ro")]))
@@ -218,17 +226,18 @@ class Instance(Lab):
         """Onto a machine or name with no instance. The custody server gets fresh TLS files."""
         if self.exists("volume", "bao"):
             raise SystemExit("this instance already exists; destroy it first")
-        self.build()
-        self.networks()
-        self.volumes()
-        with open(outside_repository(file), "rb") as stream:
-            self.archive("rw", stream)
-        authority = self.node()
-        write = "import sys;open('/vol/registry/custody-ca.crt','w').write(sys.stdin.read())"
-        docker("run", "--rm", "--interactive", "--network", "none", *self.mounts([("registry", "rw")]), self.image,
-               "python", "-c", write, stdin=authority)
-        self.services()
-        self.start(share_file)
+        with self.all_or_nothing():
+            self.build()
+            self.networks()
+            self.volumes()
+            with open(outside_repository(file), "rb") as stream:
+                self.archive("rw", stream)
+            authority = self.node()
+            write = "import sys;open('/vol/registry/custody-ca.crt','w').write(sys.stdin.read())"
+            docker("run", "--rm", "--interactive", "--network", "none", *self.mounts([("registry", "rw")]), self.image,
+                   "python", "-c", write, stdin=authority)
+            self.services()
+            self.start(share_file)
 
     def destroy(self):
         for part in ("broker", "provider", "bao", "deploy", "tool", "agent"):
