@@ -2,3 +2,5 @@
 - [x] 1.2 First scan, triage and evidence
 - [x] 1.3 Verify the image update on the CI runner (lab job green at df72cdc)
 - [x] 1.4 Broker image moved to Alpine to drop unfixed critical-score findings
+- [x] 1.5 krb5 floor in the database lab image; npm tar override
+- [x] 1.6 Servers stop on SIGTERM after requests in flight; recovery times measured again
