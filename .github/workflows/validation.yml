@@ -68,6 +68,8 @@ jobs:
         run: exec python -B lab/merge_gate.py
       - name: Persistent instance through restart, backup, loss and restore
         run: exec python -B deploy/selftest.py
+      - name: Workspace sessions with untrusted code
+        run: exec python -B lab/workspace.py
       - name: Sweep anything an interrupted step left
         if: always()
         run: python -B lab/sweep.py

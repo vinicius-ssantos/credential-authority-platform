@@ -2,6 +2,7 @@
 """Build the disposable lab, run every scenario against real containers, report, clean up."""
 import argparse
 import json
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,21 @@ def docker(*args, check=True, timeout=300, stdin=None):
     if check and result.returncode:
         raise RuntimeError(f"docker {args[0]} failed: {result.stderr.strip()[-600:]}")
     return result
+
+
+def create_network(name, internal):
+    """A user network. A host whose predefined pools are used up gets a small subnet of its own instead."""
+    flags = ["network", "create", *(["--internal"] if internal else [])]
+    result = docker(*flags, name, check=False)
+    for _ in range(20):
+        if not result.returncode:
+            return
+        if "address pools" not in result.stderr:
+            break
+        subnet = f"10.{200 + secrets.randbelow(50)}.{secrets.randbelow(256)}.0/24"
+        result = docker(*flags, "--subnet", subnet, name, check=False)
+    if result.returncode:
+        raise RuntimeError("docker network failed: " + result.stderr.strip()[-600:])
 
 
 class Lab:
@@ -178,9 +194,9 @@ class Lab:
         if not docker("image", "inspect", self.image, check=False).returncode == 0:
             self.build()
         if self.egress:
-            docker("network", "create", self.name("egress"))
+            create_network(self.name("egress"), internal=False)
         for network in ("ingress", "backend"):
-            docker("network", "create", "--internal", self.name(network))
+            create_network(self.name(network), internal=True)
         for volume in VOLUMES:
             docker("volume", "create", self.name(volume))
         self.pki = self.custody_pki()
@@ -518,7 +534,7 @@ def custody_scenarios(lab):
     started = time.monotonic()
     taken = custody_tool(lab, "snapshot")
     lab.check("custody_backup_taken_with_snapshot_only_token", taken.get("bytes", 0) > 0, taken)
-    docker("network", "create", "--internal", lab.name("quarantine"))
+    create_network(lab.name("quarantine"), internal=True)
     for command in ("restore-corrupt", "restore"):
         result = quarantine_restore(lab, command)
         if command == "restore-corrupt":
