@@ -14,6 +14,10 @@ a genuine token from an untrusted ref being refused, and a run on `main` shows a
 compromise drill. The provider stays the emulator. Tokens travel on standard input and are checked absent from the
 broker and gate logs. Each run's result is in its own job log, bound to the commit it tested.
 
+Results: pull request run at head `28f7d9b` (job 162080930622) passed 15 of 15 with the genuine token refused; run
+on `main` at `490a27c` (job 162111623396) passed 16 of 16, including admission, replay refusal and the drill. Both
+ran on the operator's self-hosted runner.
+
 ## Prefer the platform's own identity
 
 - For GitHub itself use the job's `GITHUB_TOKEN` with the least `permissions`; CAP adds nothing there. This
