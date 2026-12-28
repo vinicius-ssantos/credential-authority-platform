@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAP operator prototype (mock data)</title>
+<style>
+:root{--bg:#fff;--fg:#17202a;--muted:#4d5966;--line:#c9d1da;--accent:#0b57b0;--on:#fff;--bad:#9b1c1c;--ok:#14633a;--card:#f4f6f8}
+@media (prefers-color-scheme:dark){:root{--bg:#12161b;--fg:#e8edf2;--muted:#aab6c3;--line:#3a444f;--accent:#8ab8ff;--on:#08121f;--bad:#ff9b9b;--ok:#7fdca6;--card:#1b222a}}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg)}
+header,main{max-width:46rem;margin:0 auto;padding:1rem}
+nav{display:flex;flex-wrap:wrap;gap:.5rem}
+button,select,input{font:inherit;padding:.5rem .75rem;border:1px solid var(--line);border-radius:.4rem;background:var(--card);color:var(--fg);min-height:2.75rem}
+button.primary,button[aria-current="page"]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+label{display:block;margin:.75rem 0 .25rem;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:.5rem;padding:.75rem 1rem;margin:.75rem 0}
+.bad{color:var(--bad)}.ok{color:var(--ok)}.muted{color:var(--muted)}
+code{overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+<h1>CAP operator prototype</h1>
+<p class="muted">Mock data only. Nothing here talks to CAP or changes anything.</p>
+<nav aria-label="Flows">
+<button type="button" data-view="onboard" aria-current="page">Connect a repository</button>
+<button type="button" data-view="exception">Exception</button>
+<button type="button" data-view="simulate">Simulate</button>
+<button type="button" data-view="incident">Incident</button>
+<button type="button" data-view="recover">Recovery</button>
+</nav>
+</header>
+<main>
+<section id="onboard" aria-labelledby="h-onboard">
+<h2 id="h-onboard">Connect a repository</h2>
+<form data-result="r-onboard" data-text="Task task-7f3a created: read acme/app for 1 hour, 50 requests. Copy the read command.">
+<label for="repo">Repository</label><select id="repo"><option>acme/app (ID 1001)</option><option>acme/site (ID 1003)</option></select>
+<label for="access">What may be read</label><select id="access"><option>Files and metadata</option><option>Metadata only</option></select>
+<label for="hours">For how many hours (1 to 24)</label><input id="hours" type="number" min="1" max="24" value="1" required>
+<p class="muted">No write access exists. You cannot widen a task later: create a new one.</p>
+<button class="primary">Create task</button>
+</form>
+<p id="r-onboard" class="card" role="status" hidden></p>
+</section>
+<section id="exception" aria-labelledby="h-exception" hidden>
+<h2 id="h-exception">Exception</h2>
+<div class="card"><p><strong>Denied:</strong> <code>task-7f3a</code> asked for <code>acme/site</code>.</p>
+<p>Reason: <code>repository_not_granted</code>. The task covers <code>acme/app</code> only.</p></div>
+<form data-result="r-exception" data-text="New task for acme/site, 1 hour. The old task is unchanged.">
+<label for="why">Why is this needed? (kept in the audit log)</label><input id="why" required>
+<button class="primary">Create a separate 1-hour task</button>
+</form>
+<p id="r-exception" class="card" role="status" hidden></p>
+</section>
+<section id="simulate" aria-labelledby="h-simulate" hidden>
+<h2 id="h-simulate">Simulate</h2>
+<p>Ask what the policy would answer. Nothing is issued.</p>
+<form data-result="r-simulate" data-text="Would be denied: operation_not_granted. No token would be requested.">
+<label for="op">Operation</label><select id="op"><option>repo.read_content</option><option>repo.read_metadata</option></select>
+<label for="task">Task</label><select id="task"><option>task-metadata-only</option><option>task-7f3a</option></select>
+<button class="primary">Check</button>
+</form>
+<p id="r-simulate" class="card" role="status" hidden></p>
+</section>
+<section id="incident" aria-labelledby="h-incident" hidden>
+<h2 id="h-incident">Incident</h2>
+<p class="bad"><strong>Something is wrong?</strong> Stop first, investigate after.</p>
+<ol><li>Revoke the task.</li><li>Stop the instance.</li><li>At GitHub, delete the App key or suspend the installation.</li><li>Read the audit log.</li></ol>
+<form data-result="r-incident" data-text="task-7f3a revoked. Next request will be denied: task_revoked. Now stop the instance.">
+<label for="kill">Task to revoke</label><select id="kill"><option>task-7f3a (acme/app, 12 requests)</option></select>
+<button class="primary">Revoke now</button>
+</form>
+<p id="r-incident" class="card" role="status" hidden></p>
+</section>
+<section id="recover" aria-labelledby="h-recover" hidden>
+<h2 id="h-recover">Recovery</h2>
+<div class="card"><p>Last backup: 2026-12-20. Tasks revoked <strong>after</strong> that date come back and must be revoked again:</p><ul><li><code>task-19c0</code></li></ul></div>
+<form data-result="r-recover" data-text="Restore simulated. task-19c0 revoked again. Check one read before daily use.">
+<label for="share">I have the unseal share (never paste it here)</label><select id="share" required><option value="">Choose</option><option>Yes, on another device</option></select>
+<button class="primary">Restore and revoke again</button>
+</form>
+<p id="r-recover" class="card" role="status" hidden></p>
+</section>
+</main>
+<script>
+const views=document.querySelectorAll('main section'),tabs=document.querySelectorAll('nav button');
+tabs.forEach(t=>t.addEventListener('click',()=>{views.forEach(v=>v.hidden=v.id!==t.dataset.view);tabs.forEach(o=>o===t?o.setAttribute('aria-current','page'):o.removeAttribute('aria-current'))}));
+document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();const r=document.getElementById(f.dataset.result);r.textContent=f.dataset.text;r.hidden=false}));
+</script>
+</body>
+</html>

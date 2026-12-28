@@ -4,12 +4,58 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
+import urllib.error
+import urllib.request
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
+sys.path.insert(0, str(ROOT / "deploy"))
+import ui  # noqa: E402
 from scope import scope  # noqa: E402
+
+
+def operator_page(name, check, read):
+    """The local page against the real instance, over HTTP."""
+    page = ui.Page(ui.tool().Instance(name))
+    threading.Thread(target=page.serve_forever, daemon=True).start()
+
+    def post(path, body, role="operator"):
+        request = urllib.request.Request(f"http://{page.host}{path}", data=json.dumps(body).encode(),
+                                         headers={"Content-Type": "application/json",
+                                                  "Authorization": "Bearer " + page.tokens[role]})
+        try:
+            with urllib.request.urlopen(request, timeout=300) as response:
+                return response.status, json.load(response)
+        except urllib.error.HTTPError as error:
+            return error.code, json.load(error)
+
+    try:
+        grant = {"repository_id": 1001, "hours": 1, "metadata_only": False, "requests": 5}
+        status, reply = post("/api/task", grant)
+        task = reply.get("task", "")
+        check("page_creates_a_task_the_agent_can_use", status == 200 and read(task).returncode == 0)
+        question = {"task": task, "repository_id": 1001, "operation": "repo.read_content"}
+        allowed = post("/api/simulate", question, "viewer")[1]
+        other = post("/api/simulate", dict(question, repository_id=1002), "viewer")[1]
+        check("page_simulates_the_policy",
+              allowed["decision"] == "allow" and other.get("reason") == "repository_not_granted")
+        status, seen = post("/api/overview", {}, "viewer")
+        mine = [t for t in seen["tasks"] if t["id"] == task]
+        check("page_shows_metadata_and_use", status == 200 and mine and mine[0]["used"] == 1
+              and "synthetic fixture marker" not in json.dumps(seen))
+        check("page_viewer_cannot_revoke", post("/api/revoke", {"task": task}, "viewer")[0] == 403
+              and read(task).returncode == 0)
+        status, _ = post("/api/revoke", {"task": task})
+        done = read(task)
+        check("page_revokes", status == 200 and "task_revoked" in done.stdout, done)
+        status, _ = post("/api/stop", {})
+        check("page_stops_the_instance", status == 200 and read(task).returncode != 0)
+    finally:
+        page.shutdown()
+        page.server_close()
 
 
 def main():
@@ -72,6 +118,7 @@ def main():
             second = done.stdout.strip()
             done = cap("revoke", second)
             check("owner_revokes", done.returncode == 0 and "task_revoked" in read(second).stdout, done)
+            operator_page(name, check, read)
 
             # The pilot's own path: an existing RSA key is imported and the App is checked, against the emulator.
             cap("destroy", "--yes")
