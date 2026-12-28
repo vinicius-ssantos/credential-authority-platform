@@ -16,10 +16,10 @@ NOT_INVENTORIED = ["software built from source inside the images (CPython, Postg
 
 
 def images():
-    text = {name: (ROOT / name).read_text() for name in ("lab/Dockerfile", "lab/run.py", "lab/postgres.py")}
+    text = {name: (ROOT / name).read_text() for name in ("lab/Dockerfile", "lab/run.py", "lab/Dockerfile.postgres")}
     bao = "".join(re.findall(r'"([^"]*)"', re.search(r"BAO_IMAGE = \(([^)]*)\)", text["lab/run.py"]).group(1)))
     return [text["lab/Dockerfile"].split()[1], bao,
-            re.search(r'POSTGRES_IMAGE = "([^"]+)"', text["lab/postgres.py"]).group(1)]
+            re.search(r"^FROM (\S+)", text["lab/Dockerfile.postgres"], re.M).group(1)]
 
 
 def apk_packages(database):
@@ -92,10 +92,18 @@ def fixed_versions(record, ecosystem, name):
                    for span in affected.get("ranges", []) for event in span["events"] if "fixed" in event})
 
 
+def patched_postgres():
+    """The database lab runs its pinned image plus the fixes in this file, so that is what gets inventoried."""
+    tag = "cap-sbom-postgres:local"
+    subprocess.run(["docker", "build", "--quiet", "--tag", tag, "--file", str(ROOT / "lab" / "Dockerfile.postgres"),
+                    str(ROOT / "lab" / "cap")], check=True, capture_output=True, timeout=600)
+    return tag
+
+
 def main(output):
     components = []
     for image in images():
-        ecosystem, packages = image_packages(image)
+        ecosystem, packages = image_packages(patched_postgres() if image.startswith("postgres") else image)
         components += [(image, ecosystem, name, version) for name, version in packages]
     components += [("lockfile", *item) for item in lock_packages()]
     found = scan(components)

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import custody, identity, policy, registry
 from .audit import AuditLog
-from .common import Deny, JsonHandler, load_json
+from .common import Deny, JsonHandler, load_json, serve_until_stopped
 from .issuer import Provider, Signer, typed_result
 from .limiter import Limiter
 from .state import State
@@ -264,7 +264,7 @@ def serve(broker, context):
                 print("internal_error", type(error).__name__, flush=True)
                 self.reply(500, {"decision": "deny", "reason": "internal_error"})
 
-    TlsServer(("0.0.0.0", 8080), Handler, context).serve_forever()
+    serve_until_stopped(TlsServer(("0.0.0.0", 8080), Handler, context))
 
 
 def main():

@@ -1,6 +1,8 @@
 """Shared helpers for the synthetic lab."""
 import http.client
 import json
+import threading
+import signal
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
@@ -72,3 +74,12 @@ class JsonHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
+
+
+def serve_until_stopped(server):
+    """PID 1 ignores SIGTERM unless it handles it. Stop accepting, let requests in flight finish, then leave."""
+    server.daemon_threads = False  # server_close() then waits for them.
+    # shutdown() blocks until serve_forever() returns, so it cannot run in the handler itself.
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    server.serve_forever()
+    server.server_close()

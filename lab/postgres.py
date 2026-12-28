@@ -12,11 +12,13 @@ import subprocess
 import sys
 import time
 import uuid
+from pathlib import Path
 
 from run import BAO_IMAGE, create_network, docker, revision
 from scope import scope
 
-POSTGRES_IMAGE = "postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+DOCKERFILE = Path(__file__).resolve().parent / "Dockerfile.postgres"
+BASE_IMAGE = next(line.split()[1] for line in DOCKERFILE.read_text().splitlines() if line.startswith("FROM "))
 NOT_TESTED = [
     "CAP broker integration: identity, task policy and audit do not cover database grants",
     "TLS to custody, certificate rotation and client certificates; custody storage, seal and backup for this engine",
@@ -89,6 +91,8 @@ class Database:
         return text
 
     def up(self):
+        self.image = self.id + ":local"
+        docker("build", "--quiet", "--tag", self.image, "--file", str(DOCKERFILE), str(DOCKERFILE.parent / "cap"))
         create_network(self.id, internal=True)
         os.environ.update(POSTGRES_PASSWORD=self.superuser, BAO_DEV_ROOT_TOKEN_ID=self.root)
         docker("run", "--detach", "--name", self.name("bao"), "--network", self.id, "--network-alias", "bao",
@@ -98,7 +102,7 @@ class Database:
         docker("run", "--detach", "--name", self.name("postgres"), "--network", self.id,
                "--network-alias", "postgres", "--env", "POSTGRES_PASSWORD", "--env", "POSTGRES_DB=app",
                "--env", "TLS_CA", "--env", "TLS_OTHER_CA", "--env", "TLS_CERT", "--env", "TLS_KEY",
-               "--entrypoint", "sh", POSTGRES_IMAGE, "-c", SERVER)
+               "--entrypoint", "sh", self.image, "-c", SERVER)
         self.wait(lambda: self.sql(self.superuser, "postgres", "SELECT 1").returncode == 0, "postgres")
         done = self.sql(self.superuser, "postgres", SETUP, variables={"manager": self.manager})
         if done.returncode:
@@ -224,6 +228,7 @@ class Database:
             docker("unpause", self.name(part), check=False)
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         docker("network", "rm", self.id, check=False)
+        docker("image", "rm", "--force", self.id + ":local", check=False)
         left = [docker(kind, "ls", *flags, "--filter", f"name={self.id}", "--quiet").stdout.strip()
                 for kind, flags in (("container", ("--all",)), ("network", ()))]
         self.check("cleanup_leaves_nothing", not any(left), left)
@@ -349,7 +354,7 @@ def main():
         lab.down()
     lab.check("no_credential_in_outputs", not any(s in o for s in lab.secrets for o in lab.outputs))
     failed = [k for k, v in lab.checks.items() if v != "PASS"]
-    report = {"revision": revision(), "images": {"postgres": POSTGRES_IMAGE, "custody": BAO_IMAGE},
+    report = {"revision": revision(), "images": {"postgres": BASE_IMAGE + " + lab/Dockerfile.postgres", "custody": BAO_IMAGE},
               "status": "FAIL" if failed or error else "PASS", "error": error,
               "passed": len(lab.checks) - len(failed), "failed": failed, "not_tested": NOT_TESTED}
     print(json.dumps({k: report[k] for k in ("revision", "status", "passed", "failed", "error")}))
