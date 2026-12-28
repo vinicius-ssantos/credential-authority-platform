@@ -20,7 +20,8 @@ from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
 PORT = 8070
 
 
-def main():
+def main(admit=None):
+    """`admit(headers)` decides who may use the session at all; without it, whoever can reach it."""
     who, task = os.environ["CAP_SUBJECT"], os.environ["CAP_TASK"]
     context = ssl.create_default_context(cafile="/vol/client/ca.crt")
     context.load_cert_chain("/vol/client/session.crt", "/vol/client/session.tls-key")
@@ -33,6 +34,8 @@ def main():
                 if self.path != "/v1/operations":
                     raise Deny("not_found", 404)
                 body = self.body()
+                if admit:
+                    admit(self.headers)
                 now = int(time.time())
                 claims = {"iss": "cap-lab-enrollment", "sub": who, "aud": AUDIENCE, "iat": now, "exp": now + 60,
                           "jti": secrets.token_hex(16), "task": task, "req": hashlib.sha256(body).hexdigest(),
