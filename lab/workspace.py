@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Workspace sessions with real containers: untrusted code, one session proxy per workspace, the lab broker."""
+import io
 import json
+import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -29,22 +32,6 @@ try:
 except OSError:
     print("closed")
 """
-SEARCH = """
-import os, sys
-needles = [n.encode() for n in sys.argv[1:]]
-found = [k for k, v in os.environ.items() if any(n in v.encode() for n in needles)]
-for root, folders, files in os.walk("/"):
-    folders[:] = [f for f in folders if os.path.join(root, f) not in ("/proc", "/sys", "/dev")]
-    for name in files:
-        path = os.path.join(root, name)
-        try:
-            if os.path.isfile(path) and os.path.getsize(path) < 2_000_000:
-                data = open(path, "rb").read()
-                found += [path] if any(n in data for n in needles) else []
-        except OSError:
-            pass
-print(len(found))
-"""
 READ = {"operation": "repo.read_content", "repository_id": 1001, "path": "README.md"}
 # session: (lab identity, task it is bound to, workspace it serves)
 SESSIONS = {"session-a": ("agent-a", "task-read", "a"), "session-b": ("agent-b", "task-beta", "b"),
@@ -53,6 +40,22 @@ COPY = ("import shutil,sys,os\nfor source,target in (('.pem','session.pem'),('.c
         "('.tls-key','session.tls-key')):\n shutil.copy('/from/'+sys.argv[1]+source,'/vol/client/'+target)\n"
         "shutil.copy('/from/ca.crt','/vol/client/ca.crt')\n"
         "for n in os.listdir('/vol/client'): os.chmod('/vol/client/'+n,0o600)")
+
+
+def search(container, needles):
+    """How many places of a container hold one of the needles. Runs outside it: the needles never go in."""
+    wanted = [n.encode() for n in needles]
+    environment = docker("inspect", "--format", "{{json .Config.Env}}", container).stdout.encode()
+    found = int(any(n in environment for n in wanted))
+    # The image's files and, separately, the in-memory /tmp that an export does not include.
+    for command in (["docker", "export", container], ["docker", "exec", container, "tar", "-C", "/tmp", "-cf", "-", "."]):
+        data = subprocess.run(command, capture_output=True, check=True, timeout=300).stdout
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            for member in archive:
+                if member.isfile() and member.size < 2_000_000:
+                    content = archive.extractfile(member).read()
+                    found += any(n in content for n in wanted)
+    return found
 
 
 class Workspaces:
@@ -129,15 +132,15 @@ def scenarios(lab, spaces):
         lab.check(label, observed == "closed", observed)
     lab.check("denials_never_reached_provider", lab.stats()["issued"] == before)
 
-    control = spaces.run("a", SEARCH, "create_connection")  # A string the image certainly holds.
-    lab.check("secret_search_finds_what_is_there", int(control) > 0, control)
+    control = search(lab.name("work-a"), ["create_connection"])  # A string the image certainly holds.
+    lab.check("secret_search_finds_what_is_there", control > 0, control)
     mounts = docker("inspect", "--format", "{{json .Mounts}}", lab.name("work-a")).stdout.strip()
     lab.check("workspace_mounts_no_volume", mounts == "[]", mounts)
     # The second line of each PEM is the key itself; the header alone appears inside libraries.
     keys = [lab.py("client", f"print(open('/vol/client/agent-a{suffix}').read().splitlines()[1])")
             for suffix in (".pem", ".tls-key")]
-    found = spaces.run("a", SEARCH, *keys, *sorted(lab.tokens))
-    lab.check("no_key_or_provider_token_in_the_workspace", found == "0" and len(lab.tokens) > 0, found)
+    found = search(lab.name("work-a"), [*keys, *lab.tokens])
+    lab.check("no_key_or_provider_token_in_the_workspace", found == 0 and len(lab.tokens) > 0, found)
 
     version = int(lab.py("broker", "import json;print(json.load(open('/vol/registry/policy.json'))['version'])"))
     changed, _ = lab.administer({"action": "revoke_task", "task_id": "task-read", "expected_version": version})
