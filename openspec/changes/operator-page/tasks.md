@@ -1,0 +1,4 @@
+- [x] 1.1 Prototype, findings and owner approval
+- [x] 1.2 Page, read-only commands, unit and end-to-end tests
+- [ ] 1.3 CI green on the exact head
+- [ ] 1.4 Owner tries the page

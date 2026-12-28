@@ -6,7 +6,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import custody, pilot
+from . import custody, pilot, policy, registry
+from .common import Deny
 from .audit import AuditLog
 from .bootstrap import (ADMIN_ISSUER, BAO, ISSUER, SIGNER_POLICY, bao, certificate_authority, import_key,
                         keypair, wait_for_bao, write)
@@ -118,6 +119,44 @@ def verify_app():
     print("app within the pilot")
 
 
+SHOWN = ("ts", "event", "task", "operation", "repository_id", "state", "reason", "correlation", "grant_id")
+
+
+def used_by_task(entries):
+    used = {}
+    for entry in entries:
+        if entry["event"] == "accepted":
+            used[entry["task"]] = used.get(entry["task"], 0) + 1
+    return used
+
+
+def overview():
+    """Metadata for the operator: no key, share, token or file content is ever in these sources' fields."""
+    config = json.loads(Path("/vol/registry/provider.json").read_text())
+    entries = AuditLog("/vol/audit/audit.jsonl").entries()
+    used = used_by_task(entries)
+    print(json.dumps({
+        "repositories": config["repositories"],
+        "tasks": [dict(task, used=used.get(task["id"], 0)) for task in load_policy()["tasks"]],
+        "events": [{k: e[k] for k in SHOWN if k in e} for e in entries[-50:]]}))
+
+
+def simulate(question):
+    """What the current policy would answer the enrolled agent. Nothing is recorded or issued."""
+    try:
+        bindings = [b for b in registry.load()["bindings"] if b["subject"] == "agent" and b["enabled"]]
+        if len(bindings) != 1:
+            raise Deny("unknown_principal")
+        if "agent" in json.loads(Path("/vol/control/containment.json").read_text())["disabled_principals"]:
+            raise Deny("principal_contained")
+        request = policy.parse_request(question["request"])
+        used = used_by_task(AuditLog("/vol/audit/audit.jsonl").entries()).get(question["task"], 0)
+        policy.authorize(load_policy(), bindings[0], question["task"], request, used, time.time())
+        print(json.dumps({"decision": "allow"}))
+    except Deny as denial:
+        print(json.dumps({"decision": "deny", "reason": denial.reason}))
+
+
 def unseal(share):
     wait_for_bao()
     for _ in range(60):
@@ -140,6 +179,10 @@ if __name__ == "__main__":
         print(Path("/vol/registry/provider.json").read_text())
     elif command == "unseal":
         unseal(sys.stdin.read().strip())
+    elif command == "overview":
+        overview()
+    elif command == "simulate":
+        simulate(json.load(sys.stdin))
     elif command == "policy-version":
         print(load_policy()["version"])
     else:

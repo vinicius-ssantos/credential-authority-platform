@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAP operator</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<h1>CAP operator</h1>
+<p id="who" class="muted">Connecting.</p>
+<p><button type="button" id="refresh">Refresh</button></p>
+<nav aria-label="Flows">
+<button type="button" data-view="onboard" aria-current="page">Connect a repository</button>
+<button type="button" data-view="exception">Exception</button>
+<button type="button" data-view="simulate">Simulate</button>
+<button type="button" data-view="incident">Incident</button>
+<button type="button" data-view="recover">Recovery</button>
+</nav>
+</header>
+<main>
+<p id="message" class="card" role="status" hidden></p>
+<section id="onboard" aria-labelledby="h-onboard">
+<h2 id="h-onboard">Connect a repository</h2>
+<form id="f-task">
+<label for="repo">Repository</label><select id="repo" class="repository" required></select>
+<label for="access">What may be read</label>
+<select id="access"><option value="files">Files and metadata</option><option value="metadata">Metadata only</option></select>
+<label for="hours">For how many hours (1 to 24)</label><input id="hours" type="number" min="1" max="24" value="1" required>
+<label for="requests">Request budget (1 to 1000)</label><input id="requests" type="number" min="1" max="1000" value="50" required>
+<p class="muted">No write access exists. A task cannot be widened later: create a new one.</p>
+<button class="primary operator">Create task</button>
+</form>
+<h3>Tasks</h3>
+<ul id="tasks"></ul>
+</section>
+<section id="exception" aria-labelledby="h-exception" hidden>
+<h2 id="h-exception">Exception</h2>
+<p>Recent denials. An existing task is never widened: to allow something else, create a separate task.</p>
+<ul id="denials"></ul>
+</section>
+<section id="simulate" aria-labelledby="h-simulate" hidden>
+<h2 id="h-simulate">Simulate</h2>
+<p>Ask what the policy would answer. Nothing is recorded or issued, and GitHub is not consulted.</p>
+<form id="f-simulate">
+<label for="sim-task">Task</label><select id="sim-task" class="task" required></select>
+<label for="sim-repo">Repository</label><select id="sim-repo" class="repository" required></select>
+<label for="sim-op">Operation</label>
+<select id="sim-op"><option>repo.read_content</option><option>repo.read_metadata</option></select>
+<button class="primary">Check</button>
+</form>
+</section>
+<section id="incident" aria-labelledby="h-incident" hidden>
+<h2 id="h-incident">Incident</h2>
+<p class="bad"><strong>Something is wrong?</strong> Stop first, investigate after.</p>
+<ol><li>Revoke the task.</li><li>Stop the instance.</li><li>At GitHub, delete the App key or suspend the installation.</li><li>Read the recent events.</li></ol>
+<form id="f-revoke">
+<label for="kill">Task to revoke</label><select id="kill" class="task" required></select>
+<button class="primary operator">Revoke now</button>
+</form>
+<form id="f-stop"><p><button class="primary operator">Stop the instance</button></p></form>
+<h3>Recent events</h3>
+<ul id="events"></ul>
+</section>
+<section id="recover" aria-labelledby="h-recover" hidden>
+<h2 id="h-recover">Recovery</h2>
+<p>This page never takes the unseal share or a backup. Restore in the terminal:</p>
+<p><code>python deploy/cap.py restore ../cap-backup.tar --share-file ../cap-unseal-share</code></p>
+<p>Tasks revoked <strong>after</strong> the backup come back: revoke them again. Write down what is revoked now:</p>
+<ul id="revoked"></ul>
+</section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
