@@ -39,6 +39,7 @@ python deploy/ui.py
 It prints two addresses on `127.0.0.1`: **operator** (create and revoke tasks, stop) and **viewer** (look and
 simulate). Add `--name pilot` for the pilot. The instance must be started; the page never asks for the share, a key
 or a backup and never shows file content. Ctrl+C closes it. Treat the operator address like a password.
+An instance created before this page needs `backup`, `destroy --yes` and `restore` once to get its commands.
 
 ## Backup and recovery
 
