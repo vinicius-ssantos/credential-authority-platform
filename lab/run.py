@@ -14,7 +14,7 @@ from scope import scope
 
 LAB = Path(__file__).resolve().parent
 BAO_IMAGE = ("ghcr.io/openbao/openbao@sha256:"
-             "5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f")
+             "6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908")
 VOLUMES = ("registry", "client", "broker", "provider", "operator", "state", "audit", "control",
            "admin", "adminkey", "bao", "restore", "ledger")
 NOT_TESTED = [
