@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from deploy.cap import Instance, create_private, require_open
+from deploy.cap import Instance, create_private, main, require_open
 from lab.cap import pilot
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +60,18 @@ class Paths(unittest.TestCase):
                     instance.init(share)
             destroy.assert_called_once_with()
             self.assertFalse(share.exists())
+
+    def test_a_command_on_a_missing_instance_says_so_before_using_its_image(self):
+        for command in (["grant", "--repository-id", "1"], ["read", "--task", "t", "--repository-id", "1"],
+                        ["start", "--share-file", "../s"], ["revoke", "t"], ["stop"], ["backup", "../b"]):
+            with mock.patch.object(Instance, "parts", return_value=[]), \
+                    mock.patch.object(Instance, "one_shot") as one_shot, \
+                    mock.patch.object(Instance, "run") as run:
+                with self.assertRaises(SystemExit) as raised:
+                    main(command)
+            self.assertIn("no instance named main", str(raised.exception))
+            one_shot.assert_not_called()
+            run.assert_not_called()
 
     def test_a_real_provider_only_under_the_pilot_name(self):
         config = {"pilot": True, "api_url": pilot.GITHUB}

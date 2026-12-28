@@ -70,6 +70,12 @@ class Instance(Lab):
     def parts(self):
         return [p for p in ("bao", "provider", "broker") if self.exists("container", p)]
 
+    def require(self):
+        if not self.parts():
+            name = self.id.removeprefix("cap-live-")
+            raise SystemExit(f"cap: there is no instance named {name}; run init, or pass the --name you used "
+                             "(the pilot is --name pilot)")
+
     def volumes(self):
         for volume in KEPT:
             docker("volume", "create", self.name(volume))
@@ -160,8 +166,6 @@ class Instance(Lab):
         raise SystemExit("cap: the broker did not start; see docker logs " + self.name("broker"))
 
     def start(self, share_file):
-        if not self.parts():
-            raise SystemExit("no such instance; run init")
         require_open(self.enrolled_config())
         for part in self.parts():
             docker("start", self.name(part))
@@ -314,7 +318,11 @@ def main(argv=None):
     elif args.command == "restore":
         config = backup_config(outside_repository(args.file))
         require_open(config)
+    elif args.command == "backup":
+        outside_repository(args.file)  # Refused before Docker is touched.
     instance = Instance(args.name, config, pem)
+    if args.command not in ("init", "restore", "destroy"):
+        instance.require()
     if args.command == "init":
         instance.init(args.share_file)
     elif args.command == "start":
@@ -323,7 +331,10 @@ def main(argv=None):
         instance.stop()
     elif args.command == "grant":
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
-        print(instance.grant(args.repository_id, args.hours, operations, args.operations))
+        task = instance.grant(args.repository_id, args.hours, operations, args.operations)
+        print(task)
+        print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id} --path FILE",
+              file=sys.stderr)
     elif args.command == "revoke":
         instance.change({"action": "revoke_task", "task_id": args.task})
     elif args.command == "read":
