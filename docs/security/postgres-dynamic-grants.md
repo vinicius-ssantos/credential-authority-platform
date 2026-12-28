@@ -10,6 +10,7 @@ network and checks the contract below. Synthetic data only.
 | Revocation | open sessions ended, login refused, role removed |
 | Database unreachable during revocation | reported as failure; retry succeeds |
 | Expiry | login refused and session ended |
+| Transport | TLS required; an unverified server is refused by the client and by custody |
 | Manager password rotation | old password refused; issuance and revocation still work |
 | Issuer token | cannot read configuration, change roles, rotate, or revoke other roles' grants |
 
@@ -21,5 +22,6 @@ network and checks the contract below. Synthetic data only.
 - A database created later grants `CONNECT` to everyone by default; it must be revoked when it is created.
 - The manager role holds `pg_signal_backend`, so it can end any non-superuser session.
 
-NOT_TESTED: CAP broker integration (identity, task policy and audit do not cover these grants), TLS,
+NOT_TESTED: CAP broker integration (identity, task policy and audit do not cover these grants), TLS to
+custody, certificate rotation,
 custody hardening for this engine, managed services, replicas, poolers, other versions, row level security.
