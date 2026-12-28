@@ -6,6 +6,14 @@ ref, event and runner environment. No prefix or pattern is accepted, a token ope
 older than ten minutes are refused. The runner holds no CAP key. `lab/jobs.py` checks this in CI with a synthetic
 issuer.
 
+## Real GitHub tokens
+
+The `identity` job asks GitHub for its own OIDC token (`id-token: write`, that job only) and `lab/oidc_real.py`
+checks it with GitHub's published keys. The rule admits this workflow on a push to `main`: a pull request run shows
+a genuine token from an untrusted ref being refused, and a run on `main` shows admission, replay refusal and the
+compromise drill. The provider stays the emulator. Tokens travel on standard input and are checked absent from the
+broker and gate logs. Each run's result is in its own job log, bound to the commit it tested.
+
 ## Prefer the platform's own identity
 
 - For GitHub itself use the job's `GITHUB_TOKEN` with the least `permissions`; CAP adds nothing there. This
@@ -33,7 +41,9 @@ control Docker, which is administrator of that machine's containers and volumes.
 
 ## Limits and NOT_TESTED
 
-- A real GitHub OIDC token was never verified: the claim names follow GitHub's documentation, and fetching GitHub's
-  signing keys (and their rotation) is not implemented.
+- Real tokens are verified only by the CI test, which fetches GitHub's keys once per run. The gate itself takes a
+  fixed key file: fetching and rotating keys in a running gate is not implemented.
+- A token from another repository or from a fork was never presented: those cases are shown only by changing the
+  rule, and by synthetic tokens in `lab/jobs.py`.
 - Used token ids are kept in memory: restarting the gate allows one replay within ten minutes.
 - The lab identity and emulator stand for the provider. No deployment of the gate exists.
