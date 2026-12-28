@@ -48,10 +48,11 @@ print(json.dumps({"jwks": {"keys": [dict(public, kid="k1", use="sig")]}, "tokens
 """
 CALL = """
 import json, sys, urllib.request, urllib.error
-headers = {"Authorization": "Bearer " + sys.argv[1]} if sys.argv[1] else {}
+token = sys.stdin.read()  # Never an argument: arguments show in process listings and error text.
+headers = {"Authorization": "Bearer " + token} if token else {}
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 try:
-    with opener.open(urllib.request.Request("http://gate:8070/v1/operations", data=sys.argv[2].encode(),
+    with opener.open(urllib.request.Request("http://gate:8070/v1/operations", data=sys.argv[1].encode(),
                                             method="POST", headers=headers), timeout=40) as reply:
         print(json.dumps({"status": reply.status, "body": json.load(reply)}))
 except urllib.error.HTTPError as error:
@@ -71,6 +72,11 @@ class Jobs:
         minted = json.loads(docker("run", "--rm", "--network", "none", lab.image, "python", "-c", MINT,
                                    json.dumps(RULE), json.dumps(OTHER)).stdout)
         self.tokens = minted["tokens"]
+        self.open(RULE, minted["jwks"])
+
+    def open(self, rule, jwks):
+        """The gate with this rule and these signing keys, and an isolated runner in front of it."""
+        lab = self.lab
         create_network(lab.name("runner-net"), internal=True)
         docker("create", "--name", lab.name("runner"), "--network", lab.name("runner-net"), "--cap-drop", "ALL",
                "--security-opt", "no-new-privileges", "--memory", "256m", "--read-only", "--tmpfs", "/tmp",
@@ -81,7 +87,7 @@ class Jobs:
         docker("run", "--rm", "--network", "none", "--volume", f"{lab.name('client')}:/from:ro",
                "--volume", f"{volume}:/vol/client", lab.image, "python", "-c", COPY, "agent-a")
         docker("run", "--rm", "--network", "none", "--volume", f"{volume}:/vol/client", lab.image, "python", "-c",
-               WRITE, json.dumps(RULE), json.dumps(minted["jwks"]))
+               WRITE, json.dumps(rule), json.dumps(jwks))
         docker("create", "--name", lab.name("gate"), "--network", lab.name("runner-net"), "--network-alias", "gate",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "256m", "--read-only",
                "--tmpfs", "/tmp", "--volume", f"{volume}:/vol/client:ro", "--env", "CAP_SUBJECT=agent-a",
@@ -93,14 +99,15 @@ class Jobs:
                 break
             time.sleep(0.5)
 
-    def run(self, code, *arguments):
-        return docker("exec", self.lab.name("runner"), "python", "-c", code, *arguments).stdout.strip()
+    def run(self, code, *arguments, stdin=None):
+        return docker("exec", "--interactive", self.lab.name("runner"), "python", "-c", code, *arguments,
+                      stdin=stdin).stdout.strip()
 
     def reach(self, host, port):
         return self.run(REACH, host, str(port))
 
     def call(self, token):
-        return json.loads(self.run(CALL, self.tokens.get(token, token), json.dumps(READ)))
+        return json.loads(self.run(CALL, json.dumps(READ), stdin=self.tokens.get(token, token)))
 
     def down(self):
         for part in ("gate", "runner"):
