@@ -44,8 +44,21 @@ unlabelled 42; no score 3. **The criterion "no open critical findings" is not me
 
 Accepting these, or changing the base image of the broker, is the owner's decision.
 
+## Base image moved to Alpine
+
+With a clean checkout of `47fb09329dfcb98b58d7446798133797080ff8e9`: 142 components, 6 packages with 36 ids. The broker image now builds on
+`python:3.13-alpine`, which removes the three critical-score glibc and Perl ids above; its remaining ids are in
+busybox and sqlite. The one critical-score id left is krb5 (CVE-2026-155441) in the PostgreSQL image, used only by
+the lab, so **"no open critical findings" is still not met** for the repository as a whole. The other severity counts
+above describe the earlier image.
+
+On the same code before it was committed, in a disposable container: `lab/run.py` 161, `deploy/selftest.py` 26,
+`lab/workspace.py` 18, `lab/jobs.py` 28, `lab/postgres.py` 45, `lab/merge_gate.py` 5, `lab/sandbox.py --rehearsal` 17,
+`lab/discovery_test.py` 9 and `lab/code_sandbox.py` 11 checks passed with none failed, and an instance backed up on
+the Debian image restored on the Alpine one with its revocation kept. NOT_TESTED: `lab/gateway_e2e.py`, the real App.
+
 ## Updating an existing instance
 
-`start` reuses the existing containers, so an instance created before keeps OpenBao 2.7.2. To move it: `backup`,
+`start` reuses the existing containers, so an instance created before keeps its old images. To move it: `backup`,
 `destroy --yes`, then `restore` with the new code. Rehearsed once with synthetic data on 2026-12-28 (code of `df72cdc`): a task revoked before the
 backup stayed denied and a new task read. NOT_TESTED with the real App.

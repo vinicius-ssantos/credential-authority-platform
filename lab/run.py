@@ -165,7 +165,7 @@ class Lab:
     def build(self):
         wheels = LAB / ".wheels"
         subprocess.run([sys.executable, "-m", "pip", "download", "--quiet", "--only-binary=:all:",
-                        "--platform", "manylinux2014_x86_64", "--python-version", "3.13",
+                        "--platform", "musllinux_1_2_x86_64", "--python-version", "3.13",
                         "--require-hashes", "-r", str(LAB / "requirements.txt"), "-d", str(wheels)],
                        check=True, timeout=300)
         docker("build", "--quiet", "--tag", self.image, str(LAB))
