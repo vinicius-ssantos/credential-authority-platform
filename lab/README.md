@@ -30,7 +30,7 @@ Operations are listed in `docs/security/provider-capability-catalog.md`.
 |---|---|---|
 | `client` | Synthetic workload holding its own identity key | ingress |
 | `broker` | Verifies identity and policy, calls custody and provider, keeps the token | ingress, backend |
-| `bao` | OpenBao 2.7.2 (digest pinned), non-dev, raft storage, transit signing key | backend |
+| `bao` | OpenBao 2.7.4 (digest pinned), non-dev, raft storage, transit signing key | backend |
 | `provider` | Emulator of the GitHub App endpoints used; **not GitHub**. Absent in live sandbox runs | backend |
 
 One-shot containers perform enrollment (`cap/bootstrap.py`) and operator recovery (`cap/recovery.py`).

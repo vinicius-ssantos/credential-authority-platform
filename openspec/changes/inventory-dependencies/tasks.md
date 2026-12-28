@@ -1,0 +1,3 @@
+- [x] 1.1 Inventory tool and unit tests
+- [x] 1.2 First scan, triage and evidence
+- [x] 1.3 Verify the image update on the CI runner (lab job green at df72cdc)
