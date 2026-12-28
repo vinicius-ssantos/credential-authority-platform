@@ -14,5 +14,25 @@ Correlation id of the allowed read: `15c28e8bacb748a8828d7a4ad8b14e13`.
 
 This shows one read on one day. It does not qualify the instance for anything beyond the pilot.
 
-NOT_TESTED with the real App: restart and unseal, backup and restore, task revocation, denial of a repository
-outside the grant, `verify-app` against another permission, expiry of the pilot.
+NOT_TESTED with the real App after that run: denial of a repository outside the grant, `verify-app` against another
+permission, expiry of the pilot. Restart, backup, restore and revocation were run in the drill below.
+
+## Recovery and compromised-key drill (M2-03, #9)
+
+The owner ran these steps on 2026-12-28 with the code of commit `03a51b0` and pasted the output. An agent saw no key
+and no share; at the end, on the owner's request, it stopped the instance and deleted the key file, both shares and
+the backup without opening them. No agent observed GitHub.
+
+| Step | Observed | Correlation id |
+|---|---|---|
+| Read before the drill | `allow`, `revoked_confirmed` | `6c5f323ad4874519bc884c3b7972d7d3` |
+| Revoke the task, read again | `deny`, `task_revoked` | `2844994d298e4c3694bceca71a088f67` |
+| `backup`, `start`, `destroy`, `restore` | completed | |
+| Read with the task revoked before the backup | `deny`, `task_revoked`: not resurrected | `2fb28d857771471d8ddd67dcf293bb6b` |
+| Read with a new task after restore | `allow` | `f03cb8f971874c879a798e30ae5b489c` |
+| New App key generated, old one deleted at GitHub; read | `deny`, `provider_refused` | `9becc281e7e143b9b73ea824faef88a0` |
+| `destroy`, `init` with the new key and a new share; read | `allow`, `revoked_confirmed` | `45061bc3a1394005899e59cfadf7ecad` |
+
+Not shown: a task revoked **after** the last backup comes back on restore and must be revoked again (documented
+limit); loss of the audit log; recovery identities independent of the operator; recovery time on this machine was
+not measured.
