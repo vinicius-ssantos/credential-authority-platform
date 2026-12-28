@@ -29,6 +29,21 @@ Not inventoried: software built from source inside the images (CPython, PostgreS
 modules inside the OpenBao binary (OSV versions of that module do not order against its release tags), GitHub
 Actions, and the host, Docker and the runner.
 
+## Severity, from the same findings
+
+Scores are what OSV publishes (its own record or the upstream CVE), computed for CVSS 3.x; they say nothing about
+reachability in CAP. 150 ids: CVSS 3.x critical 4, high 20, medium 50, low 9; CVSS 4.0 labelled high 21, moderate 1,
+unlabelled 42; no score 3. **The criterion "no open critical findings" is not met.**
+
+| Critical by score | Where | Listed fix | Note |
+|---|---|---|---|
+| CVE-2026-155441 (krb5, 9.9) | PostgreSQL image, lab only | yes, not in the current image | CAP does not ship this image |
+| CVE-2019-1010022 (glibc, 9.8) | broker base image | none | |
+| CVE-2026-151128 (perl, 9.8) | broker base image | none | CAP code does not invoke Perl; that is not a proof |
+| CVE-2026-151129 (perl, 9.1) | broker base image | none | same |
+
+Accepting these, or changing the base image of the broker, is the owner's decision.
+
 ## Updating an existing instance
 
 `start` reuses the existing containers, so an instance created before keeps OpenBao 2.7.2. To move it: `backup`,
