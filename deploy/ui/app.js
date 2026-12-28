@@ -89,11 +89,15 @@ submit("f-stop", async () => {
   return ["Instance stopped. Start it again in the terminal.", false];
 });
 
+const reload = () => refresh().catch((error) => say("Refused: " + error.message));
+$("refresh").addEventListener("click", () => { $("message").hidden = true; reload(); });
+
 document.querySelectorAll("nav button").forEach((tab) => tab.addEventListener("click", () => {
   document.querySelectorAll("main section").forEach((view) => { view.hidden = view.id !== tab.dataset.view; });
   document.querySelectorAll("nav button").forEach((other) => other === tab
     ? other.setAttribute("aria-current", "page") : other.removeAttribute("aria-current"));
   $("message").hidden = true;
+  reload();  // The agent and other operators act meanwhile.
 }));
 
-refresh().catch((error) => say("Refused: " + error.message));
+reload();
