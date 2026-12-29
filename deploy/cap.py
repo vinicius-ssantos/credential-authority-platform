@@ -464,9 +464,6 @@ def main(argv=None):
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
         path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
         if args.issues:
-            # The pilot's App has no issue permission, and its scope document allows none.
-            if instance.enrolled_config().get("pilot"):
-                raise SystemExit("cap: the pilot does not read issues")
             operations, path = ["repo.list_issues", "repo.read_issue"], " --issues"
         task = instance.grant(args.repository_id, args.hours, operations, args.operations)
         print(task)

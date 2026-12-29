@@ -5,7 +5,7 @@ GITHUB = "https://api.github.com"
 # The pilot ends 2027-01-31, that day included.
 END = int(datetime.datetime(2027, 2, 1, tzinfo=datetime.timezone.utc).timestamp())
 MAX_REPOSITORIES = 3
-ALLOWED = {"contents", "metadata"}
+ALLOWED = {"contents", "issues", "metadata"}
 
 
 def scope_problem(installation, installed, configured):
@@ -16,7 +16,7 @@ def scope_problem(installation, installed, configured):
     try:
         permissions = installation["permissions"]
         if set(permissions) - ALLOWED or any(level != "read" for level in permissions.values()):
-            return "the App has permissions beyond read-only contents and metadata"
+            return "the App has permissions beyond read-only contents, issues and metadata"
         if installation["repository_selection"] != "selected":
             return ("the App is installed on all repositories; at GitHub, edit the installation and choose "
                     "Only select repositories")

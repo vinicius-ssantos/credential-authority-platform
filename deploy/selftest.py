@@ -320,6 +320,11 @@ def main():
             check("pilot_instance_reads_with_the_imported_key",
                   done.returncode == 0 and "revoked_confirmed" in done.stdout, done)
             check("app_key_is_not_in_any_output", "PRIVATE KEY" not in done.stdout + done.stderr)
+            issues = cap("grant", "--repository-id", "1001", "--issues").stdout.split("\n")[0]
+            done = cap("read", "--task", issues, "--repository-id", "1001", "--issues")
+            check("pilot_instance_lists_issues",
+                  done.returncode == 0 and "synthetic issue 1" in done.stdout and "revoked_confirmed" in done.stdout,
+                  done)
             done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name, "secret",
                                    "set", "demo", "API_KEY"], input="x", capture_output=True, text=True, timeout=300)
             check("pilot_has_no_secret_store", done.returncode != 0 and "no secret store" in done.stderr)

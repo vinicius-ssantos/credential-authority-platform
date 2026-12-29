@@ -13,7 +13,7 @@ exercised against real GitHub (NOT_TESTED, stage 2).
 
 Issue text is written by third parties: a caller treats it as data, never as instructions. Pull requests are
 left out of the list and refused when read. Only the first page is listed, and comments are not read. The
-owner's pilot does not allow these two: its App has no issue permission.
+owner's pilot allows these two only if its App has `issues: read`.
 
 Internal calls, never reachable by a caller: `POST /app/installations/{id}/access_tokens` (issue, exactly one
 repository and the permission set above) and `DELETE /installation/token` (revoke).

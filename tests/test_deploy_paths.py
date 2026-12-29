@@ -41,9 +41,12 @@ class Paths(unittest.TestCase):
         good = {"permissions": {"contents": "read", "metadata": "read"}, "repository_selection": "selected"}
         repositories = {1: "a/b"}
         self.assertIsNone(pilot.scope_problem(good, repositories, repositories))
+        issues = dict(good, permissions=dict(good["permissions"], issues="read"))
+        self.assertIsNone(pilot.scope_problem(issues, repositories, repositories))
         for installation, installed, configured in (
                 (dict(good, permissions={"contents": "write"}), repositories, repositories),
                 (dict(good, permissions={"secrets": "read"}), repositories, repositories),
+                (dict(good, permissions={"issues": "write"}), repositories, repositories),
                 (dict(good, repository_selection="all"), repositories, repositories),
                 ({}, repositories, repositories),
                 (good, {1: "a/b", 2: "a/c"}, repositories),
