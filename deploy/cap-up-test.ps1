@@ -36,6 +36,8 @@ function Clean($label) {
 Push-Location "$root\project"
 try {
     docker run -d --name uptest-runner alpine:3.20 sleep 900 | Out-Null
+    # Recorded live: Docker keeps only the latest events, and a busy host drops these before the end.
+    $watch = Start-Job { docker events --filter container=uptest-runner --format "{{.Action}}" }
     py -B $cap --name $name init --share-file "$root\share0"
     py -B $cap --name $name secret import --manifest "$root\cap.json" --from ".env"
     py -B $cap --name $name stop
@@ -50,11 +52,13 @@ try {
     Clean "unknown service"
     Check "wrong share: exit code" ((Up "probe" "wrong-share") -eq 1)
     Clean "wrong share"
-    $events = docker events --since 15m --until 0s --filter container=uptest-runner --filter event=pause --format "{{.Action}}"
-    Check "the runner was paused during the runs" (@($events).Count -ge 3)
+    Start-Sleep 3
+    $pauses = @(Receive-Job $watch | Where-Object { $_ -eq "pause" }).Count
+    Check "the runner was paused in each of the three runs" ($pauses -eq 3)
 }
 finally {
     Pop-Location
+    if ($watch) { Stop-Job $watch; Remove-Job $watch }
     docker rm -f uptest-runner capuptest-probe-1 2>$null | Out-Null
     py -B $cap --name $name destroy --yes | Out-Null
     cmd /c rmdir "$root\code"
