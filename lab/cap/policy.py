@@ -8,6 +8,10 @@ CATALOG = {
     "repo.read_metadata": {"permissions": {"metadata": "read"}, "fields": set()},
     "repo.read_content": {"permissions": {"contents": "read", "metadata": "read"}, "fields": {"path"}},
 }
+# Database reads are named queries: the caller picks a name, never SQL. The login they use stays in the broker.
+DATABASE_CATALOG = {
+    "db.list_items": {"role": "reader", "sql": "SELECT id, label FROM items ORDER BY id LIMIT 100"},
+}
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
@@ -18,12 +22,23 @@ MAX_OPERATIONS = 1000
 
 def valid_task(task):
     """Exact shape only: an unknown field or wildcard never widens anything, it invalidates."""
-    return (isinstance(task, dict) and set(task) == TASK_FIELDS
+    if not (isinstance(task, dict) and set(task) - {"databases"} == TASK_FIELDS
+            and isinstance(task["operations"], list) and task["operations"]
+            and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG) for o in task["operations"])
+            and isinstance(task["repository_ids"], list)):
+        return False
+    # Each kind of operation names its own targets, and a task without that kind names none.
+    repositories = any(o in CATALOG for o in task["operations"])
+    databases = task.get("databases")
+    if any(o in DATABASE_CATALOG for o in task["operations"]):
+        if not (isinstance(databases, list) and databases
+                and all(isinstance(d, str) and _NAME.fullmatch(d) for d in databases)):
+            return False
+    elif "databases" in task:
+        return False
+    return (bool(task["repository_ids"]) == repositories
             and all(isinstance(task[k], str) and _NAME.fullmatch(task[k])
                     for k in ("id", "principal", "project", "environment"))
-            and isinstance(task["operations"], list) and task["operations"]
-            and all(isinstance(o, str) and o in CATALOG for o in task["operations"])
-            and isinstance(task["repository_ids"], list) and task["repository_ids"]
             and all(type(r) is int and r > 0 for r in task["repository_ids"])
             and type(task["expires_at"]) is int and type(task["revoked"]) is bool
             and type(task["max_operations"]) is int and 0 <= task["max_operations"] <= MAX_OPERATIONS)
@@ -81,6 +96,11 @@ def parse_request(request):
     if not isinstance(request, dict):
         raise Deny("invalid_request", 400)
     operation = request.get("operation")
+    if isinstance(operation, str) and operation in DATABASE_CATALOG:
+        if set(request) != {"operation", "database"} or not isinstance(request["database"], str) \
+                or not _NAME.fullmatch(request["database"]):
+            raise Deny("invalid_request", 400)
+        return request
     if not isinstance(operation, str) or operation not in CATALOG:
         raise Deny("unknown_operation")
     if set(request) != {"operation", "repository_id"} | CATALOG[operation]["fields"]:
@@ -96,7 +116,7 @@ def parse_request(request):
 
 
 def authorize(policy, binding, task_id, request, used, now):
-    """Return the exact provider permissions for this request, or raise."""
+    """Return the exact provider permissions (or database role) for this request, or raise."""
     tasks = [t for t in policy["tasks"] if t["id"] == task_id]
     if len(tasks) != 1:
         raise Deny("unknown_task")
@@ -110,8 +130,13 @@ def authorize(policy, binding, task_id, request, used, now):
         raise Deny("task_expired")
     if request["operation"] not in task["operations"]:
         raise Deny("operation_not_granted")
-    if request["repository_id"] not in task["repository_ids"]:
+    database = request["operation"] in DATABASE_CATALOG
+    if database and request["database"] not in task["databases"]:
+        raise Deny("database_not_granted")
+    if not database and request["repository_id"] not in task["repository_ids"]:
         raise Deny("repository_not_granted")
     if used >= task["max_operations"]:
         raise Deny("budget_exhausted")
+    if database:
+        return {"database_role": DATABASE_CATALOG[request["operation"]]["role"]}
     return dict(CATALOG[request["operation"]]["permissions"])

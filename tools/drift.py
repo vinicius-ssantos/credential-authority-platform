@@ -43,7 +43,7 @@ def compare(document, observed, entries, now):
     needed, needed_repositories = {}, set()
     for task in active:
         needed_repositories.update(task["repository_ids"])
-        for operation in task["operations"]:
+        for operation in (o for o in task["operations"] if o in policy.CATALOG):
             for name, level in policy.CATALOG[operation]["permissions"].items():
                 needed[name] = max(needed.get(name, level), level, key=LEVELS.get)
     catalog = {name for entry in policy.CATALOG.values() for name in entry["permissions"]}
@@ -62,7 +62,7 @@ def compare(document, observed, entries, now):
     used = {(e.get("task"), e.get("operation"), e.get("repository_id")) for e in entries
             if e.get("event") == "accepted"}
     unused = [{"task": t["id"], "operation": o, "repository_id": r} for t in active
-              for o in t["operations"] for r in t["repository_ids"] if (t["id"], o, r) not in used]
+              for o in t["operations"] if o in policy.CATALOG for r in t["repository_ids"] if (t["id"], o, r) not in used]
     drift = bool(excess or missing or repository_report["excess"] or repository_report["missing"])
     return {"schemaVersion": 1, "status": "drift" if drift else "incomplete" if unsupported else "in_sync",
             "policyVersion": document["version"], "activeTasks": len(active),

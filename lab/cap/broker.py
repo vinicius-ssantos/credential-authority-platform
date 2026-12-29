@@ -10,7 +10,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from . import custody, identity, policy, registry
+from . import custody, database, identity, policy, registry
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json, serve_until_stopped
 from .issuer import Provider, Signer, typed_result
@@ -49,11 +49,12 @@ def scope_matches(issued, permissions, repository_id):
 
 
 class Broker:
-    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path):
+    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path, databases=None):
         self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
         self.limiter = Limiter()
+        self.databases = databases or {}
 
     def rate_limit(self):
         try:
@@ -106,9 +107,11 @@ class Broker:
                     self.state.used(claims.get("task")), time.time())
                 self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
-                                   "operation": request["operation"], "repository_id": request["repository_id"],
+                                   "operation": request["operation"], "repository_id": request.get("repository_id"),
+                                   **({"database": request["database"]} if "database" in request else {}),
                                    "policy_version": rules["version"], "policy_digest": registry.digest(rules)})
-            return 200, self.execute(correlation, principal, claims["task"], request, permissions)
+            run = self.query if "database" in request else self.execute
+            return 200, run(correlation, principal, claims["task"], request, permissions)
         except Deny as denial:
             try:
                 self.state.record({"event": "denied", "correlation": correlation,
@@ -163,6 +166,48 @@ class Broker:
         if problem:
             raise problem
         return {"decision": "allow", "correlation_id": correlation, "result": result, "grant_state": revocation}
+
+    def query(self, correlation, principal, task, request, permissions):
+        """A database read: a login made for this request, used here, then revoked. It never leaves the broker."""
+        engine = self.databases.get(request["database"])
+        if not engine:
+            raise Deny("database_unavailable", 503)
+        grant = {"event": "grant", "grant_id": correlation, "principal": principal, "task": task,
+                 "repository_id": None, "database": request["database"]}
+
+        def mark(state, **extra):
+            self.state.record(dict(grant, state=state, **extra))
+
+        mark("requested", not_after=int(time.time()) + MAX_TOKEN_SECONDS)
+        try:
+            login = engine.issue(permissions["database_role"])
+        except OSError:
+            mark("unknown")  # A login may exist. Never retry blindly.
+            raise Deny("issuance_outcome_unknown", 502) from None
+        if login is None:
+            mark("failed")
+            raise Deny("database_login_refused", 502)
+        rows, problem, revocation = None, None, "revocation_unconfirmed"
+        try:
+            mark("issued", not_after=int(time.time()) + login.seconds + PROVIDER_CLOCK_SKEW)
+            if self.contained(principal):
+                raise Deny("principal_contained")
+            rows = engine.query(login, policy.DATABASE_CATALOG[request["operation"]]["sql"])
+        except Deny as denial:
+            problem = denial
+        except Exception as error:  # Driver exceptions can quote the statement or the user.
+            print("database_query_failed", type(error).__name__, flush=True)
+            problem = Deny("database_query_failed", 502)
+        finally:
+            try:
+                revocation = "revoked_confirmed" if engine.revoke(login) else "revocation_unconfirmed"
+            except Exception as error:
+                print("revocation_unconfirmed", type(error).__name__, flush=True)
+            mark(revocation)
+        if problem:
+            raise problem
+        return {"decision": "allow", "correlation_id": correlation, "result": {"rows": rows},
+                "grant_state": revocation}
 
     def revoke(self, token, request):
         """Confirmed only with provider acknowledgement and a denied follow-up read.
@@ -275,7 +320,9 @@ def main():
         registry.REGISTRY, registry.POLICY, state,
         Signer(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(), config["app_id"],
                custody.context()),
-        Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json")
+        Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json",
+        database.engines("/vol/registry/database.json", os.environ["BAO_URL"],
+                         Path("/vol/broker/bao-token").read_text().strip()))
     try:
         state.require_current()
         broker.recover_open_grants()

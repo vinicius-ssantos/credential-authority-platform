@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 from cap.audit import AuditLog  # noqa: E402
 from cap.common import Deny  # noqa: E402
 from cap.issuer import Provider, typed_result  # noqa: E402
-from cap.policy import CATALOG, apply_change, authorize, parse_request, validate  # noqa: E402
+from cap.policy import CATALOG, apply_change, authorize, parse_request, valid_task, validate  # noqa: E402
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
@@ -185,6 +185,32 @@ class CatalogTest(unittest.TestCase):
             request = {"operation": name, "repository_id": 1, **{f: "README.md" for f in entry["fields"]}}
             provider.read("t", request)
         self.assertEqual(calls, [("GET", "/repos/o/r"), ("GET", "/repos/o/r/contents/README.md")])
+
+
+class DatabaseTaskTest(unittest.TestCase):
+    BINDING = {"subject": "a", "project": "p", "environment": "lab"}
+    TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab", "operations": ["db.list_items"],
+            "repository_ids": [], "databases": ["app"], "expires_at": 100, "max_operations": 1, "revoked": False}
+
+    def test_a_task_names_targets_only_for_the_operations_it_has(self):
+        self.assertTrue(valid_task(self.TASK))
+        repository = {k: v for k, v in self.TASK.items() if k != "databases"}
+        repository.update(operations=["repo.read_metadata"], repository_ids=[1])
+        self.assertTrue(valid_task(repository))
+        for bad in (dict(self.TASK, databases=[]), dict(self.TASK, databases="app"), dict(self.TASK, databases=["*"]),
+                    dict(self.TASK, repository_ids=[1]), dict(repository, databases=["app"]),
+                    dict(repository, repository_ids=[]), {k: v for k, v in self.TASK.items() if k != "databases"}):
+            self.assertFalse(valid_task(bad), bad)
+
+    def test_only_a_named_query_on_a_granted_database(self):
+        request = {"operation": "db.list_items", "database": "app"}
+        self.assertEqual(authorize({"tasks": [self.TASK]}, self.BINDING, "t", parse_request(request), 0, 0),
+                         {"database_role": "reader"})
+        with self.assertRaisesRegex(Deny, "database_not_granted"):
+            authorize({"tasks": [self.TASK]}, self.BINDING, "t", dict(request, database="other"), 0, 0)
+        for extra in ({"sql": "SELECT 1"}, {"repository_id": 1}):
+            with self.assertRaisesRegex(Deny, "invalid_request"):
+                parse_request(dict(request, **extra))
 
 
 class PolicyTest(unittest.TestCase):
