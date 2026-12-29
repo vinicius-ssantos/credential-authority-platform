@@ -32,7 +32,8 @@ python deploy/cap.py read --task <id printed by grant> --repository-id 1001 --pa
 
 ## Variables for your programs
 
-**Synthetic values only.** Real secrets are not authorized by the project's rules yet.
+**Synthetic values, except** the owner's use described in
+[local real secrets](../docs/security/local-real-secrets.md), within its scope and end date.
 
 Store each value once. It is asked for without echo, or read from standard input, never taken as an argument:
 
