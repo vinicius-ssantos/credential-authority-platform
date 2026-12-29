@@ -82,6 +82,21 @@ What this does **not** protect against:
 - `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and similar names are refused: they change what runs.
 - An instance created before this feature has no secret store; only `init` creates one.
 
+### Docker Compose services, on Windows
+
+`cap-up.ps1` does the whole round for services of a Compose project. Keep `cap.json` in the folder that holds the
+CAP checkout (not in this repository), copy the unseal share, and from the project's directory:
+
+```bash
+powershell -ExecutionPolicy Bypass -File path\to\deploy\cap-up.ps1 SERVICE
+```
+
+It uses `compose/docker-compose.yml` and `.env` when present, recreates only the services named, and always ends by
+stopping the instance, removing the share file and clearing the clipboard. It then resumes the CI runners it paused,
+unless the instance could not be stopped: they stay paused until you stop it and run `docker unpause`. Turn off
+anything that starts runners by itself first: the command only reports one that appears while it runs.
+`cap-up-test.ps1` checks it against a disposable instance; CI does not run it.
+
 ## A client on another machine
 
 CAP can stay on one machine and your programs run on another. **Synthetic values only.** The other machine needs
