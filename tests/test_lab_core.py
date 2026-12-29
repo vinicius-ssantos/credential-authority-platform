@@ -292,11 +292,12 @@ class RemoteClientScriptTest(unittest.TestCase):
         import subprocess
 
         root = Path(__file__).resolve().parents[1]
+        # -I -S: no site packages, as on a runner or computer that has not installed the two libraries.
         with tempfile.TemporaryDirectory() as directory:
             manifest = Path(directory, "cap.json")
             manifest.write_text(json.dumps({"project": "demo", "secrets": ["API_KEY"]}))
             done = subprocess.run(
-                [sys.executable, "-B", str(root / "deploy/cap_remote.py"), "--identity", "absent", "--server",
+                [sys.executable, "-B", "-S", str(root / "deploy/cap_remote.py"), "--identity", "absent", "--server",
                  "127.0.0.1:1", "--task", "task-x", "--manifest", str(manifest), "--", sys.executable, "-c",
                  "print('started')"], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 1)

@@ -13,7 +13,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Ahead of this script's own folder, where cap.py would otherwise hide the cap package.
 sys.path.insert(0, str(ROOT / "lab"))
-from cap import remote  # noqa: E402
 from cap import manifest as manifests  # noqa: E402
 
 
@@ -36,11 +35,18 @@ def main(argv=None):
     command = args.program[1:] if args.program[:1] == ["--"] else args.program
     try:
         bundle = json.loads(Path(args.identity).read_text(encoding="utf-8"))
+        if not isinstance(bundle, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        raise SystemExit("cap: cannot read the identity file") from None
+    try:
+        from cap import remote  # Needs the two packages, which only a real request does.
+    except ImportError:
+        raise SystemExit("cap: install PyJWT and cryptography first (deploy/README.md)") from None
+    try:
         values = remote.fetch(bundle, *args.server, args.task, project, names)
     except remote.Refused as refused:
         raise SystemExit(f"cap: refused: {refused}") from None
-    except (OSError, ValueError, AttributeError):
-        raise SystemExit("cap: cannot read the identity file") from None
     return manifests.run_with(command, values)
 
 

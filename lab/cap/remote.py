@@ -65,10 +65,15 @@ def fetch(bundle, host, port, task, project, names):
         raise Refused("the identity file is not complete")
     body = json.dumps({"operation": "secrets.read", "project": project, "names": names}).encode()
     try:
-        connection = Connection(host, port, context=context(bundle), timeout=30)
+        tls = context(bundle)
+        assertion_header = "Bearer " + assertion(bundle, task, body, int(time.time()))
+    except Exception:  # A damaged certificate or key; library errors may quote what they were given.
+        raise Refused("the identity file is not usable") from None
+    try:
+        connection = Connection(host, port, context=tls, timeout=30)
         try:
             connection.request("POST", "/v1/operations", body, {
-                "Authorization": "Bearer " + assertion(bundle, task, body, int(time.time())),
+                "Authorization": assertion_header,
                 "Content-Type": "application/json"})
             response = connection.getresponse()
             reply = json.loads(response.read(1024 * 1024))
