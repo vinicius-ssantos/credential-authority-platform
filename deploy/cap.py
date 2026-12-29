@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
-from cap import manifest as manifests, pilot, vault  # noqa: E402
+from cap import dotenv, manifest as manifests, pilot, vault  # noqa: E402
 from run import VOLUMES, Lab, create_network, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
@@ -189,10 +189,11 @@ class Instance(Lab):
             raise SystemExit(f"cap: refused: {reply.get('refused')}")
         return reply
 
-    def secret(self, action, project, name=None, value=None):
+    def secret(self, action, project, name=None, value=None, values=None):
         if self.enrolled_config().get("pilot"):
             raise SystemExit("cap: the pilot has no secret store")
-        request = {"project": project, **({"name": name} if name else {}), **({"value": value} if value else {})}
+        request = {"project": project, **({"name": name} if name else {}), **({"value": value} if value else {}),
+                   **({"values": values} if values else {})}
         return self.one_shot(action, stdin=json.dumps(request), module="cap.vault",
                              mounts=[("registry", "ro"), ("operator", "ro"), ("admin", "rw")])
 
@@ -377,6 +378,9 @@ def main(argv=None):
         sub.add_argument("project")
         if action != "list":
             sub.add_argument("variable")
+    sub = secret.add_parser("import", help="store the names a manifest lists, reading them from a .env file")
+    sub.add_argument("--manifest", default="cap.json")
+    sub.add_argument("--from", dest="source", required=True, help="the file is read, never changed")
     run = commands.add_parser("run", help="run a program with its secrets: run --task T -- program args")
     run.add_argument("--task", required=True)
     run.add_argument("--manifest", default="cap.json")
@@ -410,6 +414,14 @@ def main(argv=None):
         instance.start(args.share_file)
     elif args.command == "stop":
         instance.stop()
+    elif args.command == "secret" and args.action == "import":
+        project, names = manifests.load(args.manifest)
+        try:
+            values = dotenv.read(args.source, names)
+        except dotenv.Unreadable as problem:
+            raise SystemExit(f"cap: {problem}; nothing was stored") from None
+        instance.secret("import", project, values=values)
+        print(f"stored {len(names)} in {project}: " + " ".join(names))
     elif args.command == "secret":
         value = None
         if args.action == "set":  # Never an argument: it would stay in the shell history and process list.

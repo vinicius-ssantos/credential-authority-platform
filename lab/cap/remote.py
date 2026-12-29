@@ -76,7 +76,7 @@ def fetch(bundle, host, port, task, project, names):
                 "Authorization": assertion_header,
                 "Content-Type": "application/json"})
             response = connection.getresponse()
-            reply = json.loads(response.read(1024 * 1024))
+            reply = json.loads(response.read(4 * 1024 * 1024))
             status = response.status
         finally:
             connection.close()

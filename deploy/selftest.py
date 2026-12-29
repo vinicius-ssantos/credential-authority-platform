@@ -116,6 +116,37 @@ def remote_client(name, directory, values, manifest, check, cap, printed):
         text=True).stdout.strip(), done)
 
 
+def imported_from_a_file(directory, check, cap, printed):
+    """The largest a task may list, with the mixed case real projects use, read from a .env file."""
+    names = ["Access_Key_ID", "default"] + [f"VALUE_{i:02d}" for i in range(62)]
+    values = {n: f"synthetic-{n}-" + secrets.token_hex(8) for n in names}
+    source = Path(directory) / "project.env"
+    source.write_text("NOT_LISTED=synthetic-unlisted\n" + "".join(f"{n}={v}\n" for n, v in values.items()))
+    before = source.read_bytes()
+    manifest = Path(directory) / "many.json"
+    manifest.write_text(json.dumps({"project": "many", "secrets": names}))
+    done = cap("secret", "import", "--manifest", str(manifest), "--from", str(source))
+    printed.append(done)
+    check("listed_names_are_imported_and_no_value_is_shown",
+          done.returncode == 0 and "stored 64" in done.stdout and not any(v in done.stdout + done.stderr
+                                                                         for v in values.values()), done)
+    check("the_file_is_left_as_it_was", source.read_bytes() == before)
+    listed = cap("secret", "list", "many")
+    check("only_listed_names_are_stored", listed.stdout.split() == sorted(names), listed)
+    task = cap("grant", "--secrets-from", str(manifest)).stdout.strip()
+    probe = ("import hashlib,os,json,sys;print(hashlib.sha256(''.join(os.environ[n] for n in json.load(open("
+             "sys.argv[1]))['secrets']).encode()).hexdigest())")
+    done = cap("run", "--task", task, "--manifest", str(manifest), "--", sys.executable, "-c", probe, str(manifest))
+    check("all_of_them_are_delivered_at_once",
+          done.stdout.strip() == hashlib.sha256("".join(values[n] for n in names).encode()).hexdigest(), done)
+    manifest.write_text(json.dumps({"project": "partial", "secrets": ["VALUE_00", "ABSENT"]}))
+    done = cap("secret", "import", "--manifest", str(manifest), "--from", str(source))
+    listed = cap("secret", "list", "partial")
+    check("a_missing_name_stores_nothing", done.returncode == 1 and "ABSENT" in done.stderr
+          and not listed.stdout.split(), done)
+    source.unlink()
+
+
 def secret_delivery(name, directory, share, check):
     """Synthetic values only: the owner stores them, a granted program receives them, nothing else does."""
     tool = [sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name]
@@ -134,6 +165,7 @@ def secret_delivery(name, directory, share, check):
     listed = cap("secret", "list", "demo")
     printed.append(listed)
     check("names_are_listed", listed.stdout.split() == sorted(values), listed)
+    imported_from_a_file(directory, check, cap, printed)
     manifest = Path(directory) / "cap.json"
     manifest.write_text(json.dumps({"project": "demo", "secrets": sorted(values)}))
     granted = cap("grant", "--secrets-from", str(manifest), "--operations", "3")

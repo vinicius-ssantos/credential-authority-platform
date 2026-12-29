@@ -223,7 +223,7 @@ class SecretTaskTest(unittest.TestCase):
     def test_a_task_lists_project_and_name_pairs_and_nothing_wider(self):
         self.assertTrue(valid_task(self.TASK))
         for bad in ([], "demo/API_KEY", ["demo"], ["demo/*"], ["*/API_KEY"], ["demo/PATH"], ["demo/LD_PRELOAD"],
-                    ["demo/GIT_SSH_COMMAND"], ["demo/NODE_OPTIONS"], ["demo/a_key"], ["Demo/KEY"]):
+                    ["demo/GIT_SSH_COMMAND"], ["demo/NODE_OPTIONS"], ["demo/a-key"], ["Demo/KEY"]):
             self.assertFalse(valid_task(dict(self.TASK, secrets=bad)), bad)
         self.assertFalse(valid_task({k: v for k, v in self.TASK.items() if k != "secrets"}))
         self.assertFalse(valid_task(dict(self.TASK, repository_ids=[1])))
@@ -268,6 +268,43 @@ class SecretAuditLockTest(unittest.TestCase):
                     self.assertEqual(Path(audit).read_text(), "")
                 writer.join(5)
             self.assertEqual([e["event"] for e in AuditLog(audit).entries()], ["secret_change"])
+
+
+class EnvImportTest(unittest.TestCase):
+    """What is read from a .env file is what its program would have read, or nothing."""
+
+    def read(self, text, names):
+        from cap import dotenv
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory, ".env")
+            path.write_bytes(text)
+            return dotenv.read(path, names)
+
+    def test_values_are_exactly_those_written(self):
+        text = (b"\xef\xbb\xbf# comment\r\nA=plain\r\nexport B = 'single $X # kept'\r\nC=\"two\\nlines \\\"q\\\"\"\n"
+                b"Access_Key_ID=abc#def # comment\nD=1\nD=2\nE=a$1b\n")
+        self.assertEqual(self.read(text, ["A", "B", "C", "Access_Key_ID", "D", "E"]), {
+            "A": "plain", "B": "single $X # kept", "C": 'two\nlines "q"', "Access_Key_ID": "abc#def", "D": "2",
+            "E": "a$1b"})
+
+    def test_what_could_be_read_differently_is_refused_without_showing_it(self):
+        from cap import dotenv
+
+        for text in (b"A=hidden${B}\n", b"A=\"hidden$B\"\n", b"A=hidden$$x\n", b"A='hidden\nrest'\n", b"A=\n", b"B=1\n",
+                     b"\xff\xfeA\x00"):
+            with self.assertRaises(dotenv.Unreadable, msg=text) as raised:
+                self.read(text, ["A"])
+            self.assertNotIn("hidden", str(raised.exception))
+
+    def test_names_differ_in_more_than_case_and_reserved_ones_stay_refused(self):
+        from cap import vault
+
+        for name in ("Token_value", "default", "Secret_Access_Key"):
+            self.assertTrue(vault.valid_name(name), name)
+        for name in ("Path", "node_options", "ld_preload", "Git_dir", "9A", "A-B"):
+            self.assertFalse(vault.valid_name(name), name)
+        self.assertFalse(vault.distinct(["Key", "KEY"]))
 
 
 class ListenAddressTest(unittest.TestCase):

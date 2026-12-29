@@ -2,7 +2,7 @@
 import re
 
 from .common import Deny
-from .vault import MAX_NAMES, valid_name, valid_project, valid_reference
+from .vault import MAX_NAMES, distinct, valid_name, valid_project, valid_reference
 
 # The only operations that exist. Anything else is unknown and denied.
 CATALOG = {
@@ -115,7 +115,7 @@ def parse_request(request):
         names = request.get("names")
         if (set(request) != {"operation", "project", "names"} or not valid_project(request["project"])
                 or not isinstance(names, list) or not 0 < len(names) <= MAX_NAMES
-                or not all(valid_name(n) for n in names) or len(set(names)) != len(names)):
+                or not all(valid_name(n) for n in names) or not distinct(names)):
             raise Deny("invalid_request", 400)
         return request
     if not isinstance(operation, str) or operation not in CATALOG:
