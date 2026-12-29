@@ -26,12 +26,13 @@ def definitions(text):
         match = _LINE.fullmatch(line.removesuffix("\r"))
         if not match:
             continue
-        name, raw = match.group(1), match.group(2).strip(" \t")
-        closing = _CLOSES.get(raw[:1])
-        if not closing or closing.match(raw, 1):
+        name, raw = match.group(1), match.group(2)  # Blanks kept: they tell a comment from a value.
+        opening = raw.lstrip(" \t")
+        closing = _CLOSES.get(opening[:1])
+        if not closing or closing.match(opening, 1):
             yield name, raw
             continue
-        rest = raw[1:]
+        rest = opening[1:]
         while not closing.match(rest):
             following = next(lines, None)
             if following is None:
@@ -43,10 +44,11 @@ def definitions(text):
 def value_of(name, raw):
     if raw is None:
         raise Unreadable(f"{name}: the quoted value does not end on its line")
-    quote = raw[:1]
+    quoted = raw.strip(" \t")
+    quote = quoted[:1]
     if quote in ('"', "'"):
         pattern = r'"((?:\\.|[^"\\])*)"' if quote == '"' else r"'([^']*)'"
-        found = re.fullmatch(pattern + r"(?:\s+#.*)?", raw)
+        found = re.fullmatch(pattern + r"(?:\s+#.*)?", quoted)
         if not found:
             raise Unreadable(f"{name}: the quoted value does not end on its line")
         value = found.group(1)
@@ -55,7 +57,7 @@ def value_of(name, raw):
         if _INTERPOLATION.search(value):
             raise Unreadable(f"{name}: has $, which may be expanded; put the value in single quotes")
         return re.sub(r"\\(.)", lambda m: _ESCAPES.get(m.group(1), m.group(0)), value)
-    value = re.split(r"\s+#", raw, maxsplit=1)[0].rstrip()
+    value = re.split(r"[ \t]+#", raw, maxsplit=1)[0].strip(" \t")
     if _INTERPOLATION.search(value):
         raise Unreadable(f"{name}: has $, which may be expanded; put the value in single quotes")
     return value

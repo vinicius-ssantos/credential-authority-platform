@@ -297,6 +297,14 @@ class EnvImportTest(unittest.TestCase):
                 self.read(text, ["A"])
             self.assertNotIn("hidden", str(raised.exception))
 
+    def test_a_comment_after_a_blank_is_not_a_value(self):
+        from cap import dotenv
+
+        for text in (b"A= # fill in later\n", b"A=\t#x\n", b"A= # isn't set\n"):
+            with self.assertRaises(dotenv.Unreadable, msg=text):
+                self.read(text, ["A"])
+        self.assertEqual(self.read(b"A=#literal\nB=  'q' # c\n", ["A", "B"]), {"A": "#literal", "B": "q"})
+
     def test_a_line_inside_another_value_is_not_an_assignment(self):
         text = b"A=real\nKEY=\"-----\nA=not \\\" this\n-----\"\nC=x\x0cy\n"
         self.assertEqual(self.read(text, ["A", "C"]), {"A": "real", "C": "x\x0cy"})
