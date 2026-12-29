@@ -5,7 +5,8 @@ from the project's directory, after copying the unseal share from the password m
     powershell -ExecutionPolicy Bypass -File path\to\deploy\cap-up.ps1 SERVICE [SERVICE...]
 
 It pauses running CI runners, unseals, grants for 15 minutes, runs `docker compose up` through `cap run`, and
-then, whatever happened, stops the instance, removes the share file, clears the clipboard and resumes the runners.
+then, whatever happened, stops the instance, removes the share file and clears the clipboard. It resumes the
+runners only if the instance stopped.
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0, ValueFromRemainingArguments = $true)][string[]]$Service,

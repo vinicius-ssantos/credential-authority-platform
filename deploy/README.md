@@ -92,7 +92,8 @@ powershell -ExecutionPolicy Bypass -File path\to\deploy\cap-up.ps1 SERVICE
 ```
 
 It uses `compose/docker-compose.yml` and `.env` when present, recreates only the services named, and always ends by
-stopping the instance, removing the share file, clearing the clipboard and resuming the CI runners it paused.
+stopping the instance, removing the share file and clearing the clipboard. It then resumes the CI runners it paused,
+unless the instance could not be stopped: they stay paused until you stop it and run `docker unpause`.
 `cap-up-test.ps1` checks it against a disposable instance; CI does not run it.
 
 ## A client on another machine

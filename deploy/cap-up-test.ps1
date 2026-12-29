@@ -52,9 +52,23 @@ try {
     Clean "unknown service"
     Check "wrong share: exit code" ((Up "probe" "wrong-share") -eq 1)
     Clean "wrong share"
+    # An instance that will not stop: cap-up.ps1 beside a stand-in cap.py, so nothing real is left running.
+    New-Item -ItemType Directory -Force "$root\stuck\deploy" | Out-Null
+    Copy-Item "$PSScriptRoot\cap-up.ps1" "$root\stuck\deploy"
+    Set-Content "$root\stuck\deploy\cap.py" @(
+        "import sys", "print('task-stand-in') if 'grant' in sys.argv else None",
+        "sys.exit(1 if sys.argv[-1] == 'stop' else 0)") -Encoding ascii
+    Set-Clipboard $good
+    powershell -NoProfile -ExecutionPolicy Bypass -File "$root\stuck\deploy\cap-up.ps1" probe -Dir $root -Name $name -RunnerPattern "^uptest-runner" | Out-Host
+    Check "stop fails: exit code" ($LASTEXITCODE -eq 1)
+    Check "stop fails: runner stays paused" ((docker inspect -f '{{.State.Status}}' uptest-runner) -eq "paused")
+    Check "stop fails: share file removed" (-not (Test-Path "$root\share"))
+    Check "stop fails: clipboard cleared" (-not "$(Get-Clipboard -Raw)".Trim())
+    docker unpause uptest-runner | Out-Null
+
     Start-Sleep 3
     $pauses = @(Receive-Job $watch | Where-Object { $_ -eq "pause" }).Count
-    Check "the runner was paused in each of the three runs" ($pauses -eq 3)
+    Check "the runner was paused in each of the four runs" ($pauses -eq 4)
 }
 finally {
     Pop-Location
