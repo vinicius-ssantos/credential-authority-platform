@@ -52,15 +52,39 @@ try {
     Clean "unknown service"
     Check "wrong share: exit code" ((Up "probe" "wrong-share") -eq 1)
     Clean "wrong share"
-    # An instance that will not stop: cap-up.ps1 beside a stand-in cap.py, so nothing real is left running.
+    # Failures of the cleanup: cap-up.ps1 beside a stand-in cap.py, so nothing real is left running.
     New-Item -ItemType Directory -Force "$root\stuck\deploy" | Out-Null
     Copy-Item "$PSScriptRoot\cap-up.ps1" "$root\stuck\deploy"
     Set-Content "$root\stuck\deploy\cap.py" @(
-        "import sys", "print('task-stand-in') if 'grant' in sys.argv else None",
-        "sys.exit(1 if sys.argv[-1] == 'stop' else 0)") -Encoding ascii
-    Set-Clipboard $good
-    powershell -NoProfile -ExecutionPolicy Bypass -File "$root\stuck\deploy\cap-up.ps1" probe -Dir $root -Name $name -RunnerPattern "^uptest-runner" | Out-Host
-    Check "stop fails: exit code" ($LASTEXITCODE -eq 1)
+        "import os, subprocess, sys, time",
+        "args, mode = sys.argv[1:], os.environ.get('STAND_IN')",
+        "if 'grant' in args: print('task-stand-in')",
+        "if 'run' in args and not os.path.exists(args[args.index('--manifest') + 1]): sys.exit(1)",
+        "if args[-1] == 'stop' and mode == 'hold':",
+        "    subprocess.Popen([sys.executable, '-c', 'import sys,time;f=open(sys.argv[1]);time.sleep(20)',",
+        "                      os.environ['HELD']], stdin=-3, stdout=-3, stderr=-3)",
+        "    time.sleep(3)",
+        "sys.exit(1 if args[-1] == 'stop' and mode == 'stuck' else 0)") -Encoding ascii
+    function StandIn($mode, $dir, $project) {
+        $env:STAND_IN = $mode; $env:HELD = "$root\share"
+        Set-Clipboard $good
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$root\stuck\deploy\cap-up.ps1" probe -Dir $dir -Project $project -Name $name -RunnerPattern "^uptest-runner" | Out-Host
+        $env:STAND_IN = ""
+        return $LASTEXITCODE
+    }
+
+    Push-Location $root
+    Check "relative folders: exit code" ((StandIn "" "." "project") -eq 0)
+    Check "relative folders: share file removed" (-not (Test-Path "$root\share"))
+    Pop-Location
+
+    Check "share held open: exit code" ((StandIn "hold" $root "$root\project") -eq 1)
+    Check "share held open: runner resumed" ((docker inspect -f '{{.State.Status}}' uptest-runner) -eq "running")
+    Check "share held open: clipboard cleared" (-not "$(Get-Clipboard -Raw)".Trim())
+    Start-Sleep 20
+    Remove-Item "$root\share" -Force -ErrorAction SilentlyContinue
+
+    Check "stop fails: exit code" ((StandIn "stuck" $root "$root\project") -eq 1)
     Check "stop fails: runner stays paused" ((docker inspect -f '{{.State.Status}}' uptest-runner) -eq "paused")
     Check "stop fails: share file removed" (-not (Test-Path "$root\share"))
     Check "stop fails: clipboard cleared" (-not "$(Get-Clipboard -Raw)".Trim())
@@ -68,7 +92,7 @@ try {
 
     Start-Sleep 3
     $pauses = @(Receive-Job $watch | Where-Object { $_ -eq "pause" }).Count
-    Check "the runner was paused in each of the four runs" ($pauses -eq 4)
+    Check "the runner was paused in each of the six runs" ($pauses -eq 6)
 }
 finally {
     Pop-Location

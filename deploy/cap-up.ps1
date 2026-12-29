@@ -20,6 +20,9 @@ param(
 $code = Split-Path -Parent $PSScriptRoot
 if (-not $Dir) { $Dir = Split-Path -Parent $code }
 if (-not $Project) { $Project = (Get-Location).Path }
+# Absolute before Push-Location, or a relative -Dir would mean another folder afterwards.
+if (Test-Path $Dir) { $Dir = (Resolve-Path $Dir).ProviderPath }
+if (Test-Path $Project) { $Project = (Resolve-Path $Project).ProviderPath }
 $cap = Join-Path $PSScriptRoot "cap.py"
 $manifest = Join-Path $Dir "cap.json"
 $share = Join-Path $Dir "share"
@@ -55,14 +58,16 @@ finally {
     py -B $cap --name $Name stop
     $stopped = $LASTEXITCODE -eq 0
     Remove-Item $share -Force -ErrorAction SilentlyContinue
+    $removed = -not (Test-Path $share)
     Set-Clipboard " "
     # A runner can reach Docker, so it stays paused unless the instance is known to be stopped.
     if ($stopped) { foreach ($runner in $paused) { docker unpause $runner | Out-Null } }
     Pop-Location
 }
+if (-not $removed) { Write-Host "cap-up: WARNING, the share is still on disk. Delete this file: $share" }
 if (-not $stopped) {
     Write-Host "cap-up: WARNING, the instance may still be running. Stop it, then: docker unpause $paused"
-    exit 1
 }
+if (-not ($stopped -and $removed)) { exit 1 }
 if ($failed) { exit 1 }
 Write-Host "cap-up: done; instance stopped, share file removed, clipboard cleared, runners resumed"
