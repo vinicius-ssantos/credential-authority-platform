@@ -197,6 +197,13 @@ python deploy/cap.py --name pilot grant --repository-id ID --hours 1
 python deploy/cap.py --name pilot read --task TASK --repository-id ID --path README.md
 ```
 
+On Windows, to recreate the pilot with a new App key (it destroys the old instance, hands the new share to the
+clipboard and keeps one issue task open until you press Enter):
+
+```powershell
+.\deploy\pilot-recreate.ps1 -AppId APP -InstallationId INST -Repository ID=OWNER/NAME
+```
+
 To end it: `python deploy/cap.py --name pilot destroy --yes`, and delete the App at GitHub.
 
 ## Limits you accept
