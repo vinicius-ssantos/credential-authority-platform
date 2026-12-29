@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change qualify-cloudflare-rotation. Update Purpose after archive.
+State what rotating and removing a Cloudflare account API token does, as verified on an empty test account,
+before CAP relies on it.
 
 ## Requirements
 
