@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force "$root\project\compose" | Out-Null
 cmd /c mklink /J "$root\code" "$repository" | Out-Null
 $cap = "$root\code\deploy\cap.py"
 $compose = @(
-    "name: capuptest", "services:", "  probe:", "    image: alpine:3.20", "    command: sleep 300",
+    "name: capuptest", "services:", "  probe:", "    image: alpine:3.20", "    profiles: [all]", "    command: sleep 300",
     "    network_mode: none", '    environment: {T: "${A_TOKEN}"}')
 Set-Content "$root\project\compose\docker-compose.yml" $compose -Encoding ascii
 Set-Content "$root\project\.env" "A_TOKEN=synthetic-from-cap" -Encoding ascii

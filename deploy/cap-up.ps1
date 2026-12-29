@@ -12,7 +12,8 @@ param(
     [string]$Dir = "",   # Holds cap.json and, only while running, the share. Default: beside the CAP checkout.
     [string]$Name = "infra",
     [string]$Project = "",   # Default: the current directory.
-    [string]$RunnerPattern = "^github-.*runner"
+    [string]$RunnerPattern = "^github-.*runner",
+    [string]$Profiles = "*"   # Compose profiles to enable, so that a service in any profile can be named.
 )
 # $PSScriptRoot is empty inside param() in Windows PowerShell 5.1, so paths are worked out here.
 $code = Split-Path -Parent $PSScriptRoot
@@ -36,7 +37,7 @@ try {
         if ($LASTEXITCODE) { throw "cannot pause $runner" }
         $paused += $runner
     }
-    $compose = @()
+    $compose = @("--profile", $Profiles)
     if (Test-Path "compose/docker-compose.yml") { $compose += "-f", "compose/docker-compose.yml" }
     if (Test-Path ".env") { $compose += "--env-file", ".env" }
     Set-Content -Path $share -Value $text -NoNewline -Encoding ascii
