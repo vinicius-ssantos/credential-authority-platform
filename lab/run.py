@@ -206,6 +206,7 @@ class Lab:
         emulated = self.api_url.startswith("http://provider")
         if emulated:
             self.run("provider", ["backend"], [("provider", "ro")], ["cap.provider_stub"], extra=self.environment)
+        self.before_enroll()
         self.bootstrap("enroll-import" if self.pem else "enroll", stdin=self.pem)
         self.run("broker", ["ingress", "backend"] + (["egress"] if self.egress else []),
                  [("registry", "ro"), ("broker", "ro"), ("state", "rw"), ("audit", "rw"), ("control", "ro"),
@@ -218,6 +219,9 @@ class Lab:
         self.wait_port("client", "broker", 8080)
         if emulated:
             self.wait_port("provider", "127.0.0.1", 8081)
+
+    def before_enroll(self):
+        """Backends that enrollment must be able to reach start here."""
 
     def restart_broker(self):
         docker("start", self.name("broker"))

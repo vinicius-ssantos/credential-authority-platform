@@ -3,7 +3,7 @@
 
 Everything is synthetic. Connections to the database require TLS with a verified server name. Custody runs in
 development mode (in memory, its own API without TLS): this qualifies the
-database grant contract only, not custody hardening (see run.py) and not a CAP broker integration.
+database grant contract only, not custody hardening (see run.py) nor the broker (see database_broker.py).
 """
 import json
 import os
@@ -20,7 +20,7 @@ from scope import scope
 DOCKERFILE = Path(__file__).resolve().parent / "Dockerfile.postgres"
 BASE_IMAGE = next(line.split()[1] for line in DOCKERFILE.read_text().splitlines() if line.startswith("FROM "))
 NOT_TESTED = [
-    "CAP broker integration: identity, task policy and audit do not cover database grants",
+    "CAP broker integration here; it is checked by lab/database_broker.py for one named read",
     "TLS to custody, certificate rotation and client certificates; custody storage, seal and backup for this engine",
     "Managed PostgreSQL services, replicas, connection poolers and other major versions",
     "Row level security, functions with elevated rights and extensions",

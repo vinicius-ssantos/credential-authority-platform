@@ -64,6 +64,8 @@ jobs:
         run: exec python -B lab/discovery_test.py
       - name: Qualify short-lived PostgreSQL logins
         run: exec python -B lab/postgres.py
+      - name: Database reads through the broker
+        run: exec python -B lab/database_broker.py
       - name: Admit commits only with automated qualification
         run: exec python -B lab/merge_gate.py
       - name: Persistent instance through restart, backup, loss and restore

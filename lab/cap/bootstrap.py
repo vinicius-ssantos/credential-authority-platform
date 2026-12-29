@@ -35,6 +35,9 @@ SIGNER_POLICY = '''path "transit/sign/cap-app/sha2-256" {
 }
 '''
 BACKUP_POLICY = 'path "sys/storage/raft/snapshot" { capabilities = ["read"] }\n'
+DATABASE_POLICY = '''path "database/creds/reader" { capabilities = ["read"] }
+path "sys/leases/revoke/database/creds/reader/*" { capabilities = ["update"] }
+'''
 # Recovery authority: rotate and retire this key; it can neither sign nor export.
 INCIDENT_POLICY = '''path "transit/keys/cap-app" { capabilities = ["read"] }
 path "transit/keys/cap-app/rotate" { capabilities = ["update"] }
@@ -171,6 +174,23 @@ def import_key(root, pem):
                                              serialization.PublicFormat.SubjectPublicKeyInfo).decode()
 
 
+def enroll_database(root, settings):
+    """A database engine whose manager password nobody keeps, and a policy that only issues and revokes reads."""
+    bao("POST", "sys/mounts/database", {"type": "database"}, root)
+    bao("POST", "database/config/app", {
+        "plugin_name": "postgresql-database-plugin", "allowed_roles": "reader",
+        "connection_url": "postgresql://{{username}}:{{password}}@postgres:5432/app"
+                          "?sslmode=verify-full&sslrootcert=/database-ca.crt",
+        "username": "cap_vault", "password": settings["manager_password"]}, root)
+    bao("POST", "database/roles/reader", {
+        "db_name": "app", "creation_statements": settings["creation"], "revocation_statements": settings["revocation"],
+        "default_ttl": "60s", "max_ttl": "60s"}, root)
+    bao("POST", "database/rotate-root/app", token=root)
+    bao("PUT", "sys/policies/acl/cap-database", {"policy": DATABASE_POLICY}, root)
+    write("/vol/registry/database.json", json.dumps(
+        {"app": {"host": "postgres", "port": 5432, "name": "app", "ca": settings["ca"]}}))
+
+
 def enroll(pem=None):
     config = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
     positive = config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
@@ -198,8 +218,11 @@ def enroll(pem=None):
     write(custody.LEDGER, "")
     custody.note({"event": "key_baseline", "public_key": key})
     bao("PUT", "sys/policies/acl/cap-signer", {"policy": SIGNER_POLICY}, root)
+    database = json.loads(os.environ.get("CAP_DATABASE") or "null")
+    if database:
+        enroll_database(root, database)
     signer = bao("POST", "auth/token/create-orphan",
-                 {"policies": ["cap-signer"], "no_default_policy": True, "ttl": "1h", "renewable": False},
+                 {"policies": ["cap-signer"] + (["cap-database"] if database else []), "no_default_policy": True, "ttl": "1h", "renewable": False},
                  root)["auth"]["client_token"]
     write("/vol/broker/bao-token", signer)
     # A second environment's key exists, so cross-environment denial is tested against a real key.
@@ -228,7 +251,10 @@ def enroll(pem=None):
         task("task-read", everything), task("task-metadata", ["repo.read_metadata"]),
         task("task-expired", everything, expires=-60), task("task-budget", everything, budget=1),
         task("task-beta", everything, principal="agent-b"),
-        task("task-new", everything, principal="agent-new")]})
+        task("task-new", everything, principal="agent-new")] + ([
+        dict(task(name, ["db.list_items"], budget=budget), repository_ids=[], databases=[target])
+        for name, target, budget in (("task-db", "app", 1000), ("task-db-other", "other", 1000),
+                                     ("task-db-missing", "reports", 1000))] if database else [])})
     write("/vol/registry/policy.json", serialize(rules))
     AuditLog("/vol/admin/audit.jsonl").append({"event": "policy_change", "admin": "enrollment", "jti": "-",
                                               "version": 1, "digest": digest(rules), "policy": rules})
