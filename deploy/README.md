@@ -26,6 +26,14 @@ To read issues instead of files, grant with `--issues`, then read with `--issues
 On the pilot, the App needs
 **Issues: Read-only** first.
 
+`python deploy/mcp.py` serves those reads to an agent as MCP tools over stdio (`--name` picks the instance,
+`pilot` by default). The owner still unlocks and grants; no tool does either. For Claude Code, on the machine
+that holds the instance:
+
+```bash
+claude mcp add cap -- python /path/to/checkout/deploy/mcp.py
+```
+
 ## Daily use
 
 - `start --share-file F` after a reboot: the key store always comes back sealed.

@@ -36,3 +36,19 @@ the backup without opening them. No agent observed GitHub.
 Not shown: a task revoked **after** the last backup comes back on restore and must be revoked again (documented
 limit); loss of the audit log; recovery identities independent of the operator; recovery time on this machine was
 not measured.
+
+## Issues, 2026-12-29 (code `7da6eb2`)
+
+The owner added `issues: read` to the App, generated a new key and recreated the pilot with
+`deploy/pilot-recreate.ps1`; the agent ran the reads on the owner's computer under task `task-e69de9071f7e`.
+
+- Listing answered `allow`, empty while the repository had no issue, then issue 1 after the agent created it with
+  its own GitHub access (correlation `09f3ecad93004d2dbec851e0ffd54f90`).
+- Reading issue 1 returned number, title, state and body (`b30ce4adcb8743b398c382b3d72f5d34`). Both tokens
+  were `revoked_confirmed`.
+- Reading a file under that task was refused `operation_not_granted`; reading an issue that did not exist,
+  `provider_read_failed`.
+- Afterwards the pilot was stopped. The owner reports deleting the previous App key.
+
+NOT_TESTED: a pull request number, a denied repository, revocation of the task, restart and restore of this
+instance. This is the sole operator's and the agent's own record, not an independent review.
