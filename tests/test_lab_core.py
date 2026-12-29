@@ -270,6 +270,40 @@ class SecretAuditLockTest(unittest.TestCase):
             self.assertEqual([e["event"] for e in AuditLog(audit).entries()], ["secret_change"])
 
 
+class ListenAddressTest(unittest.TestCase):
+    """The instance is never offered to the public internet or to every interface."""
+
+    def test_only_private_and_loopback_addresses(self):
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("cap_tool", Path(__file__).resolve().parents[1] / "deploy/cap.py")
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        for good in ("127.0.0.1:8443", "10.1.2.3:8443", "192.168.1.9:443", "100.101.102.103:8443", "172.20.0.5:1"):
+            self.assertEqual(tool.listen_address(good), good)
+        for bad in ("0.0.0.0:8443", "8.8.8.8:8443", "100.128.0.1:8443", "172.32.0.1:8443", "169.254.1.1:8443",
+                    "224.0.0.1:8443", "example.com:8443", "[::]:8443", "10.0.0.1", "10.0.0.1:0", "10.0.0.1:65536"):
+            with self.assertRaises(SystemExit, msg=bad):
+                tool.listen_address(bad)
+
+
+class RemoteClientScriptTest(unittest.TestCase):
+    def test_the_script_starts_as_a_user_runs_it_and_starts_nothing_without_an_identity(self):
+        import subprocess
+
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = Path(directory, "cap.json")
+            manifest.write_text(json.dumps({"project": "demo", "secrets": ["API_KEY"]}))
+            done = subprocess.run(
+                [sys.executable, "-B", str(root / "deploy/cap_remote.py"), "--identity", "absent", "--server",
+                 "127.0.0.1:1", "--task", "task-x", "--manifest", str(manifest), "--", sys.executable, "-c",
+                 "print('started')"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("cannot read the identity file", done.stderr)
+        self.assertNotIn("started", done.stdout)
+
+
 class PolicyTest(unittest.TestCase):
     BINDING = {"subject": "a", "project": "p", "environment": "lab"}
     TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab",

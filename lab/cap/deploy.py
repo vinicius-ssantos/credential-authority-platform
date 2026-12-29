@@ -27,7 +27,7 @@ path "kv/metadata/projects/*" { capabilities = ["list", "delete"] }
 AGENT = {"subject": "agent", "project": "local", "environment": "live"}
 
 
-def identities():
+def identities(remote):
     from cryptography import x509
 
     authority, issue = certificate_authority(LIFETIME)
@@ -45,6 +45,16 @@ def identities():
     registry = {"version": 1, "bindings": [dict(AGENT, issuer=ISSUER, san=san, enabled=True,
                                                 keys=[{"public_key": public, "not_after": None}])]}
     write("/vol/registry/registry.json", serialize(registry))
+    if remote:  # A second workload, for a client on another machine. No task names it until the owner grants one.
+        san = "spiffe://cap/{project}/{environment}/remote".format(**AGENT)
+        certificate, key = issue("remote", x509.UniformResourceIdentifier(san), x509.ExtendedKeyUsageOID.CLIENT_AUTH)
+        write("/vol/client/remote.crt", certificate)
+        write("/vol/client/remote.tls-key", key)
+        private, public = keypair()
+        write("/vol/client/remote.pem", private)
+        registry["bindings"].append(dict(AGENT, subject="remote", issuer=ISSUER, san=san, enabled=True,
+                                         keys=[{"public_key": public, "not_after": None}]))
+        write("/vol/registry/registry.json", serialize(registry))
     private, public = keypair()
     write("/vol/adminkey/admin.pem", private)
     write("/vol/admin/admins.json", json.dumps({"admins": [
@@ -99,7 +109,7 @@ def enroll(pem=None):
         {"policies": ["cap-signer"], "no_default_policy": True, "period": PERIOD, "renewable": True},
         root)["auth"]["client_token"])
     bao("POST", "auth/token/revoke-self", token=root)
-    identities()
+    identities(remote=not config.get("pilot"))
     write("/vol/control/containment.json", json.dumps({"disabled_principals": []}))
     write("/vol/control/checkpoint", "0 -")
     write("/vol/audit/audit.jsonl", "")
@@ -192,6 +202,12 @@ if __name__ == "__main__":
         enroll(sys.stdin.buffer.read() if command == "enroll-import" else None)
     elif command == "verify-app":
         verify_app()
+    elif command == "remote-identity":
+        files = {"ca": "/vol/registry/ca.crt", "cert": "/vol/client/remote.crt",
+                 "tls_key": "/vol/client/remote.tls-key", "signing_key": "/vol/client/remote.pem"}
+        if not all(Path(f).exists() for f in files.values()):
+            raise SystemExit("deploy: this instance has no remote client identity")
+        print(json.dumps({name: Path(path).read_text() for name, path in files.items()}))
     elif command == "provider-config":
         print(Path("/vol/registry/provider.json").read_text())
     elif command == "unseal":

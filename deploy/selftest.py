@@ -60,6 +60,62 @@ def operator_page(name, check, read):
         page.server_close()
 
 
+def remote_client(name, directory, values, manifest, check, cap, printed):
+    """Another machine is a container with no volume of the instance, reaching it only through the relay."""
+    live = f"cap-live-{name}"
+    refused = cap("remote", "listen", "--address", "0.0.0.0:18443")
+    public = cap("remote", "listen", "--address", "8.8.8.8:18443")
+    check("public_and_wildcard_addresses_are_refused",
+          refused.returncode != 0 and public.returncode != 0 and "private" in public.stderr, public)
+    port = 20000 + secrets.randbelow(20000)
+    done = cap("remote", "listen", "--address", f"127.0.0.1:{port}")
+    printed.append(done)
+    published = subprocess.run(["docker", "port", f"{live}-relay"], capture_output=True, text=True).stdout
+    check("relay_publishes_only_the_given_address",
+          done.returncode == 0 and published.split() == ["8080/tcp", "->", f"127.0.0.1:{port}"], done)
+    mounts = subprocess.run(["docker", "inspect", "--format", "{{len .Mounts}}", f"{live}-relay"],
+                            capture_output=True, text=True).stdout.strip()
+    check("relay_holds_no_volume", mounts == "0")
+    identity = Path(directory) / "identity.json"
+    done = cap("remote", "export", str(identity))
+    printed.append(done)
+    check("owner_exports_the_remote_identity", done.returncode == 0 and identity.is_file()
+          and "PRIVATE KEY" not in done.stdout + done.stderr, done)
+    bundle = json.loads(identity.read_text())
+    granted = cap("grant", "--secrets-from", str(manifest), "--remote")
+    task = granted.stdout.strip()
+
+    def elsewhere(task_id, identity_bundle=bundle, names=sorted(values)):
+        spec = {"bundle": identity_bundle, "host": "relay", "port": 8080, "task": task_id, "project": "demo",
+                "names": names}
+        done = subprocess.run(["docker", "run", "--rm", "--interactive", "--log-driver", "none", "--network",
+                               f"{live}-front", f"{live}:local", "python", "-m", "cap.remote"],
+                              input=json.dumps(spec), capture_output=True, text=True, timeout=120)
+        printed.append(done)
+        try:
+            return json.loads(done.stdout)
+        except ValueError:
+            return {"error": done.stderr[-300:]}
+
+    reply = elsewhere(task)
+    check("another_machine_receives_what_its_task_lists",
+          reply.get("digests") == {k: hashlib.sha256(v.encode()).hexdigest() for k, v in values.items()})
+    local = cap("grant", "--secrets-from", str(manifest)).stdout.strip()
+    check("a_local_task_is_not_the_remote_clients", elsewhere(local).get("refused") == "task_not_delegated")
+    other = cap("run", "--task", task, "--manifest", str(manifest), "--", sys.executable, "-c", "print(1)")
+    check("the_local_agent_cannot_use_the_remote_task", "task_not_delegated" in other.stderr, other)
+    forged = dict(bundle, signing_key=subprocess.run(["openssl", "genpkey", "-algorithm", "ed25519"],
+                                                     capture_output=True, text=True, check=True).stdout)
+    check("a_certificate_without_its_signing_key_is_refused",
+          elsewhere(task, forged).get("refused") == "bad_signature")
+    cap("revoke", task)
+    check("revoked_remote_task_receives_nothing", elsewhere(task).get("refused") == "task_revoked")
+    done = cap("remote", "close")
+    check("closing_removes_the_way_in", done.returncode == 0 and not subprocess.run(
+        ["docker", "ps", "--all", "--quiet", "--filter", f"name={live}-relay"], capture_output=True,
+        text=True).stdout.strip(), done)
+
+
 def secret_delivery(name, directory, share, check):
     """Synthetic values only: the owner stores them, a granted program receives them, nothing else does."""
     tool = [sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name]
@@ -120,6 +176,7 @@ def secret_delivery(name, directory, share, check):
     cap("revoke", task)
     done = run(task)
     check("revoked_task_receives_nothing", "task_revoked" in done.stderr and not done.stdout, done)
+    remote_client(name, directory, values, manifest, check, cap, printed)
     logs = subprocess.run(["docker", "logs", f"cap-live-{name}-broker"], capture_output=True, text=True)
     audit = subprocess.run(["docker", "exec", f"cap-live-{name}-broker", "python", "-c",
                             "print(open('/vol/audit/audit.jsonl').read()+open('/vol/admin/audit.jsonl').read())"],
