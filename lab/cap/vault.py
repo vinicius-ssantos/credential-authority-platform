@@ -68,6 +68,15 @@ class Store:
         return value
 
 
+def record(event):
+    """One chain with the registry and policy changes, so under the same lock: two writers would break it."""
+    import fcntl  # Only here: the owner's tool imports this module on hosts without it.
+
+    with open(ADMIN_AUDIT + ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        AuditLog(ADMIN_AUDIT).append(event)
+
+
 def manage(command, request):
     """The owner's side, in a one-shot container: set, list or delete. It cannot read a value."""
     if not Path(WRITER_TOKEN).exists():
@@ -84,8 +93,7 @@ def manage(command, request):
     if command == "set" and not valid_value(request.get("value")):
         raise SystemExit(f"vault: a value has 1 to {MAX_VALUE} bytes and no NUL")
     # Recorded before the change: a change nobody can account for is worse than a record of one that failed.
-    AuditLog(ADMIN_AUDIT).append({"event": "secret_change", "admin": "owner", "action": command,
-                                  "project": project, "name": name})
+    record({"event": "secret_change", "admin": "owner", "action": command, "project": project, "name": name})
     if command == "set":
         status, _ = custody.call("POST", f"{BAO}/v1/kv/data/projects/{project}/{name}",
                                  {"data": {"value": request["value"]}}, token)

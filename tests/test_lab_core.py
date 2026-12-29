@@ -240,6 +240,36 @@ class SecretTaskTest(unittest.TestCase):
                 parse_request(dict(self.REQUEST, **change))
 
 
+class SecretAuditLockTest(unittest.TestCase):
+    """The owner's secret changes and the administrator's share one hash chain, so they share one lock."""
+
+    def test_a_secret_change_waits_for_the_administration_lock(self):
+        import threading
+        from unittest import mock
+
+        from cap import vault
+        try:
+            import fcntl
+        except ImportError:
+            self.skipTest("flock is not available")
+        with tempfile.TemporaryDirectory() as directory:
+            token, audit = Path(directory, "token"), str(Path(directory, "audit.jsonl"))
+            token.write_text("writer")
+            Path(audit).write_text("")
+            with mock.patch.object(vault, "WRITER_TOKEN", str(token)), mock.patch.object(vault, "ADMIN_AUDIT", audit), \
+                    mock.patch.object(vault.custody, "call", return_value=(200, {})), mock.patch("builtins.print"):
+                writer = threading.Thread(target=vault.manage,
+                                          args=("set", {"project": "demo", "name": "KEY", "value": "synthetic"}))
+                with open(audit + ".lock", "a") as held:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    writer.start()
+                    writer.join(0.5)
+                    self.assertTrue(writer.is_alive())
+                    self.assertEqual(Path(audit).read_text(), "")
+                writer.join(5)
+            self.assertEqual([e["event"] for e in AuditLog(audit).entries()], ["secret_change"])
+
+
 class PolicyTest(unittest.TestCase):
     BINDING = {"subject": "a", "project": "p", "environment": "lab"}
     TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab",
