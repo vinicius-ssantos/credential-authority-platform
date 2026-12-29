@@ -182,9 +182,12 @@ class CatalogTest(unittest.TestCase):
         provider._call = lambda method, path, bearer, body=None, limit=None: calls.append((method, path))
         for name, entry in CATALOG.items():
             self.assertEqual(set(entry["permissions"].values()), {"read"}, name)
-            request = {"operation": name, "repository_id": 1, **{f: "README.md" for f in entry["fields"]}}
+            fields = {f: {"path": "README.md", "number": 7}[f] for f in entry["fields"]}
+            request = {"operation": name, "repository_id": 1, **fields}
             provider.read("t", request)
-        self.assertEqual(calls, [("GET", "/repos/o/r"), ("GET", "/repos/o/r/contents/README.md")])
+        self.assertEqual(calls, [("GET", "/repos/o/r"), ("GET", "/repos/o/r/contents/README.md"),
+                                 ("GET", "/repos/o/r/issues?state=open&per_page=20"),
+                                 ("GET", "/repos/o/r/issues/7")])
 
 
 class DatabaseTaskTest(unittest.TestCase):
@@ -385,6 +388,10 @@ class PolicyTest(unittest.TestCase):
                         dict(self.REQUEST, repository_id=True), dict(self.REQUEST, extra=1),
                         {"operation": "repo.read_content", "repository_id": 1, "path": "a/../b"},
                         {"operation": "repo.read_content", "repository_id": 1, "path": "/a"},
+                        {"operation": "repo.read_issue", "repository_id": 1, "number": True},
+                        {"operation": "repo.read_issue", "repository_id": 1, "number": 0},
+                        {"operation": "repo.read_issue", "repository_id": 1, "number": "1"},
+                        {"operation": "repo.list_issues", "repository_id": 1, "number": 1},
                         {"operation": ["x"], "repository_id": 1}, []):
             with self.subTest(request=request), self.assertRaises(Deny):
                 parse_request(request)

@@ -109,7 +109,7 @@ class Broker:
                 self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
                                    "operation": request["operation"], "repository_id": request.get("repository_id"),
-                                   **{k: request[k] for k in ("database", "project", "names") if k in request},
+                                   **{k: request[k] for k in ("database", "project", "names", "number") if k in request},
                                    "policy_version": rules["version"], "policy_digest": registry.digest(rules)})
             run = self.query if "database" in request else self.execute
             if request["operation"] == policy.SECRET_OPERATION:

@@ -248,10 +248,14 @@ class Instance(Lab):
             raise SystemExit(f"cap: refused: {reply['body'].get('reason')}")
         return reply["body"]["result"]["values"]
 
-    def read(self, task, repository_id, path):
+    def read(self, task, repository_id, path, issues=False, number=None):
         request = {"operation": "repo.read_content" if path else "repo.read_metadata", "repository_id": repository_id}
         if path:
             request["path"] = path
+        if issues:
+            request["operation"] = "repo.list_issues"
+        if number is not None:
+            request.update(operation="repo.read_issue", number=number)
         spec = {"as": "agent", "task": task, "request": request}
         result = self.run("agent", ["ingress"], [("client", "ro")], ["cap.client", json.dumps(spec)], detach=False)
         if result.returncode:
@@ -366,7 +370,9 @@ def main(argv=None):
     target.add_argument("--secrets-from", help="a manifest: grant delivery of the names in it")
     grant.add_argument("--hours", type=float, default=1)
     grant.add_argument("--operations", type=int, default=50)
-    grant.add_argument("--metadata-only", action="store_true")
+    scope = grant.add_mutually_exclusive_group()
+    scope.add_argument("--metadata-only", action="store_true")
+    scope.add_argument("--issues", action="store_true", help="read issues instead of files")
     grant.add_argument("--remote", action="store_true", help="for the client on another machine")
     remote = commands.add_parser("remote").add_subparsers(dest="action", required=True)
     remote.add_parser("listen").add_argument("--address", required=True, help="private IPv4:PORT, never public")
@@ -389,7 +395,10 @@ def main(argv=None):
     read = commands.add_parser("read")
     read.add_argument("--task", required=True)
     read.add_argument("--repository-id", type=int, required=True)
-    read.add_argument("--path")
+    what = read.add_mutually_exclusive_group()
+    what.add_argument("--path")
+    what.add_argument("--issues", action="store_true", help="list open issues")
+    what.add_argument("--issue", type=int, help="read one issue")
     commands.add_parser("backup").add_argument("file")
     restore = commands.add_parser("restore")
     restore.add_argument("file")
@@ -453,15 +462,20 @@ def main(argv=None):
         if args.remote:
             raise SystemExit("cap: the remote client is for --secrets-from only")
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
+        path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
+        if args.issues:
+            # The pilot's App has no issue permission, and its scope document allows none.
+            if instance.enrolled_config().get("pilot"):
+                raise SystemExit("cap: the pilot does not read issues")
+            operations, path = ["repo.list_issues", "repo.read_issue"], " --issues"
         task = instance.grant(args.repository_id, args.hours, operations, args.operations)
         print(task)
-        path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
         print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id}{path}",
               file=sys.stderr)
     elif args.command == "revoke":
         instance.change({"action": "revoke_task", "task_id": args.task})
     elif args.command == "read":
-        reply = instance.read(args.task, args.repository_id, args.path)
+        reply = instance.read(args.task, args.repository_id, args.path, args.issues, args.issue)
         print(json.dumps(reply["body"], indent=2))
         return 0 if reply["status"] == 200 else 1
     elif args.command == "backup":

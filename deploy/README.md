@@ -22,6 +22,9 @@ python deploy/cap.py grant --repository-id 1001 --hours 1
 python deploy/cap.py read --task <id printed by grant> --repository-id 1001 --path README.md
 ```
 
+To read issues instead of files, grant with `--issues`, then read with `--issues` (open issues) or `--issue N`.
+The pilot refuses it.
+
 ## Daily use
 
 - `start --share-file F` after a reboot: the key store always comes back sealed.

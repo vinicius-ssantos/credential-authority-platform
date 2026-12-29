@@ -283,6 +283,15 @@ def main():
             done = read(task)
             check("budget_used_before_the_backup_still_counts",
                   done.returncode == 1 and "budget_exhausted" in done.stdout, done)
+            done = cap("grant", "--repository-id", "1001", "--issues")
+            issues = done.stdout.split("\n")[0]
+            listed = cap("read", "--task", issues, "--repository-id", "1001", "--issues")
+            one = cap("read", "--task", issues, "--repository-id", "1001", "--issue", "1")
+            check("owner_grants_issues_and_the_agent_reads_them",
+                  listed.returncode == 0 and "synthetic issue 1" in listed.stdout
+                  and one.returncode == 0 and "synthetic body" in one.stdout, listed)
+            done = read(issues)
+            check("issue_task_reads_no_files", done.returncode == 1 and "operation_not_granted" in done.stdout, done)
             done = cap("grant", "--repository-id", "1001")
             second = done.stdout.strip()
             done = cap("revoke", second)

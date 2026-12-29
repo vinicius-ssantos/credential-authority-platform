@@ -439,6 +439,7 @@ def scenarios(lab):
 
     incident_scenarios(lab)
     recommendation_scenarios(lab)
+    issue_scenarios(lab)
 
     # --- secret canaries across every observable output ---
     total = lab.stats()["issued"]
@@ -709,6 +710,38 @@ def recommendation_scenarios(lab):
     lab.check("an_operation_in_use_is_not_suggested",
               not {("agent-a", "repo.read_content"), ("agent-a", "repo.read_metadata")} & by_identity,
               sorted(by_identity, key=str))
+
+
+def issue_scenarios(lab):
+    """Issues: their own permission, only typed fields, never a pull request."""
+    policy = json.loads(lab.tool([("registry", "ro")], "cap.registry_fixture", "policy-read").stdout)
+    task = {"id": "task-issues", "principal": "agent-a", "project": "alpha", "environment": "lab",
+            "operations": ["repo.list_issues", "repo.read_issue"], "repository_ids": [1001],
+            "expires_at": int(time.time()) + 600, "max_operations": 10}
+    reply, _ = lab.administer({"action": "grant_task", "task": task, "expected_version": policy["version"]})
+    lab.check("issue_task_granted", "version" in reply, reply)
+
+    def ask(operation="repo.list_issues", repository=1001, task="task-issues", **fields):
+        return lab.call(task=task, request={"operation": operation, "repository_id": repository, **fields})
+
+    reply = ask()
+    lab.check("issues_listed_without_pull_requests",
+              allowed(reply) and reply["body"]["result"] == {
+                  "issues": [{"number": 1, "title": "synthetic issue 1"}], "truncated": False}
+              and reply["body"]["grant_state"] == "revoked_confirmed", reply)
+    scope = lab.stats()["last_scope"]
+    lab.check("issues_token_has_no_content_permission",
+              scope == {"repository_ids": [1001], "permissions": {"issues": "read", "metadata": "read"}}, scope)
+    reply = ask("repo.read_issue", number=1)
+    lab.check("one_issue_returns_only_typed_fields",
+              allowed(reply) and set(reply["body"]["result"]) == {"number", "title", "state", "body", "truncated"}
+              and "ghs_" not in json.dumps(reply), reply)
+    reply = ask("repo.read_issue", number=2)
+    lab.check("pull_request_is_not_an_issue", denied(reply, "not_an_issue"), reply)
+    reply = ask(repository=1002)
+    lab.check("issues_of_another_repository_denied", denied(reply, "repository_not_granted"), reply)
+    reply = ask(task="task-read")
+    lab.check("content_task_cannot_read_issues", denied(reply, "operation_not_granted"), reply)
 
 
 def policy_scenarios(lab):

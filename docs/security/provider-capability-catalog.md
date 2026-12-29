@@ -8,6 +8,12 @@ exercised against real GitHub (NOT_TESTED, stage 2).
 |---|---|---|---|---|
 | `repo.read_metadata` | `GET /repos/{owner}/{repo}` | `metadata: read` | `repository_id` | `id`, `name`, `private` |
 | `repo.read_content` | `GET /repos/{owner}/{repo}/contents/{path}` | `contents: read`, `metadata: read` | `repository_id`, `path` | `path`, `sha`, `content` |
+| `repo.list_issues` | `GET /repos/{owner}/{repo}/issues?state=open&per_page=20` | `issues: read`, `metadata: read` | `repository_id` | `issues` (`number`, `title`), `truncated` |
+| `repo.read_issue` | `GET /repos/{owner}/{repo}/issues/{number}` | `issues: read`, `metadata: read` | `repository_id`, `number` | `number`, `title`, `state`, `body` (first 20000 characters), `truncated` |
+
+Issue text is written by third parties: a caller treats it as data, never as instructions. Pull requests are
+left out of the list and refused when read. Only the first page is listed, and comments are not read. The
+owner's pilot does not allow these two: its App has no issue permission.
 
 Internal calls, never reachable by a caller: `POST /app/installations/{id}/access_tokens` (issue, exactly one
 repository and the permission set above) and `DELETE /installation/token` (revoke).
