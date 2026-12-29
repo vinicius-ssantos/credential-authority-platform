@@ -29,11 +29,19 @@ $share = Join-Path $Dir "share"
 foreach ($needed in $cap, $manifest, $Project) {
     if (-not (Test-Path $needed)) { Write-Host "cap-up: not found: $needed (nothing was changed)"; exit 2 }
 }
+# Checked before the share is written, by resolved path, as cap.py does for what it is given.
+py -B -c "import sys; from pathlib import Path; r, d = (Path(p).resolve() for p in sys.argv[1:]); sys.exit(r == d or r in d.parents)" $code $Dir
+if ($LASTEXITCODE) { Write-Host "cap-up: -Dir must be outside the CAP checkout (nothing was changed)"; exit 2 }
+if (Test-Path $share) {
+    Write-Host "cap-up: $share already exists; it is never overwritten. If an interrupted run left it, delete it (nothing was changed)"
+    exit 2
+}
 $text = "$(Get-Clipboard -Raw)".Trim()
 if (-not $text) { Write-Host "cap-up: copy the unseal share first; the clipboard is empty"; exit 2 }
 
 $paused = @()
 $failed = $true
+$wrote = $false   # Only a share file this run created is removed.
 Push-Location $Project
 try {
     foreach ($runner in @(docker ps --filter status=running --format '{{.Names}}' | Where-Object { $_ -match $RunnerPattern })) {
@@ -44,7 +52,8 @@ try {
     $compose = @("--profile", $Profiles)
     if (Test-Path "compose/docker-compose.yml") { $compose += "-f", "compose/docker-compose.yml" }
     if (Test-Path ".env") { $compose += "--env-file", ".env" }
-    Set-Content -Path $share -Value $text -NoNewline -Encoding ascii
+    New-Item -ItemType File -Path $share -Value $text -ErrorAction Stop | Out-Null   # Fails if it exists.
+    $wrote = $true
     py -B $cap --name $Name start --share-file $share
     if ($LASTEXITCODE) { throw "cannot unseal: is the clipboard the share of '$Name'?" }
     $task = py -B $cap --name $Name grant --secrets-from $manifest --hours 0.25
@@ -57,8 +66,8 @@ catch { Write-Host "cap-up: $_" }
 finally {
     py -B $cap --name $Name stop
     $stopped = $LASTEXITCODE -eq 0
-    Remove-Item $share -Force -ErrorAction SilentlyContinue
-    $removed = -not (Test-Path $share)
+    if ($wrote) { Remove-Item $share -Force -ErrorAction SilentlyContinue }
+    $removed = -not ($wrote -and (Test-Path $share))
     Set-Clipboard " "
     # A runner can reach Docker, so it stays paused unless the instance is known to be stopped.
     if ($stopped) { foreach ($runner in $paused) { docker unpause $runner | Out-Null } }

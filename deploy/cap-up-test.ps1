@@ -78,6 +78,15 @@ try {
     Check "relative folders: share file removed" (-not (Test-Path "$root\share"))
     Pop-Location
 
+    Set-Content "$root\share" "the owner's own file" -Encoding ascii
+    Check "existing share file: refused" ((StandIn "" $root "$root\project") -eq 2)
+    Check "existing share file: left as it was" ("$(Get-Content "$root\share" -Raw)".Trim() -eq "the owner's own file")
+    Remove-Item "$root\share" -Force
+    New-Item -ItemType Directory -Force "$root\stuck\inside" | Out-Null
+    Copy-Item "$root\cap.json" "$root\stuck\inside"
+    Check "folder inside the checkout: refused" ((StandIn "" "$root\stuck\inside" "$root\project") -eq 2)
+    Check "folder inside the checkout: nothing written" (-not (Test-Path "$root\stuck\inside\share"))
+
     Check "share held open: exit code" ((StandIn "hold" $root "$root\project") -eq 1)
     Check "share held open: runner resumed" ((docker inspect -f '{{.State.Status}}' uptest-runner) -eq "running")
     Check "share held open: clipboard cleared" (-not "$(Get-Clipboard -Raw)".Trim())

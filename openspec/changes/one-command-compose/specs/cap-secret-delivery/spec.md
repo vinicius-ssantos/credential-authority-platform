@@ -15,3 +15,10 @@ the delivery succeeded. It SHALL resume the runners it paused only when the inst
 #### Scenario: The share file cannot be removed
 - **WHEN** another process holds the share file open
 - **THEN** the command names the file to delete and exits non-zero after the rest of the cleanup
+
+### Requirement: The share is written only to a new file outside the checkout
+The command SHALL refuse, changing nothing, a folder inside the CAP checkout or an existing share file.
+
+#### Scenario: Refused before writing
+- **WHEN** the folder is inside the checkout or a share file already exists there
+- **THEN** nothing is written, paused or unsealed, and an existing file is left as it was
