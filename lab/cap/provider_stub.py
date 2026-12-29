@@ -10,7 +10,7 @@ from pathlib import Path
 
 import jwt
 
-from .common import Deny, JsonHandler
+from .common import Deny, JsonHandler, serve_until_stopped
 from .issuer import LAB_CONFIG
 
 CONFIG = json.loads(os.environ.get("CAP_PROVIDER_CONFIG") or json.dumps(LAB_CONFIG))
@@ -180,4 +180,4 @@ class Handler(JsonHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
+    serve_until_stopped(ThreadingHTTPServer(("0.0.0.0", 8081), Handler))

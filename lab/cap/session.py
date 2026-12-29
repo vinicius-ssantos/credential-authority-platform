@@ -14,7 +14,7 @@ from pathlib import Path
 
 import jwt
 
-from .common import Deny, JsonHandler, request_json
+from .common import Deny, JsonHandler, request_json, serve_until_stopped
 from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
 
 PORT = 8070
@@ -51,7 +51,7 @@ def main(admit=None):
                 self.reply(502, {"decision": "deny", "reason": "broker_unreachable"})
 
     print("session", json.dumps({"subject": who, "task": task}), flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    serve_until_stopped(ThreadingHTTPServer(("0.0.0.0", PORT), Handler))
 
 
 if __name__ == "__main__":

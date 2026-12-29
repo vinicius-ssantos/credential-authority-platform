@@ -57,6 +57,16 @@ On the same code before it was committed, in a disposable container: `lab/run.py
 `lab/discovery_test.py` 9 and `lab/code_sandbox.py` 11 checks passed with none failed, and an instance backed up on
 the Debian image restored on the Alpine one with its revocation kept. NOT_TESTED: `lab/gateway_e2e.py`, the real App.
 
+## krb5 patched and npm `tar` updated
+
+Code `39cece46c75c2095260372f058668c5f08f38e66`: 137 components, 4 packages (busybox in three images, sqlite in the broker image) with 5 distinct ids.
+Among these **no id has a critical score** (the highest CVSS 3.1 is 7.5, CVE-2026-124747 in busybox; the sqlite one is
+scored only with CVSS 4.0). The database lab now builds `lab/Dockerfile.postgres`, the pinned image with `krb5-libs`
+1.22.5 or later, and `package.json` overrides `tar` to 8.2.3. This replaces the statements above that a critical id
+remains. It covers only what the inventory lists: software built into the images is still not inventoried, and
+reachability was not assessed. The scan and the checks here built the database image with this container's proxy
+certificate added, which the committed file does not have; CI builds the committed file.
+
 ## Updating an existing instance
 
 `start` reuses the existing containers, so an instance created before keeps its old images. To move it: `backup`,
