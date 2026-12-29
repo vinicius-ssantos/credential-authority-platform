@@ -2,6 +2,7 @@
 import re
 
 from .common import Deny
+from .vault import MAX_NAMES, valid_name, valid_project, valid_reference
 
 # The only operations that exist. Anything else is unknown and denied.
 CATALOG = {
@@ -12,6 +13,8 @@ CATALOG = {
 DATABASE_CATALOG = {
     "db.list_items": {"role": "reader", "sql": "SELECT id, label FROM items ORDER BY id LIMIT 100"},
 }
+# Delivery of a project's secrets to a program. Unlike the others, the values leave the broker.
+SECRET_OPERATION = "secrets.read"
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
@@ -22,9 +25,10 @@ MAX_OPERATIONS = 1000
 
 def valid_task(task):
     """Exact shape only: an unknown field or wildcard never widens anything, it invalidates."""
-    if not (isinstance(task, dict) and set(task) - {"databases"} == TASK_FIELDS
+    if not (isinstance(task, dict) and set(task) - {"databases", "secrets"} == TASK_FIELDS
             and isinstance(task["operations"], list) and task["operations"]
-            and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG) for o in task["operations"])
+            and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG or o == SECRET_OPERATION)
+                    for o in task["operations"])
             and isinstance(task["repository_ids"], list)):
         return False
     # Each kind of operation names its own targets, and a task without that kind names none.
@@ -35,6 +39,12 @@ def valid_task(task):
                 and all(isinstance(d, str) and _NAME.fullmatch(d) for d in databases)):
             return False
     elif "databases" in task:
+        return False
+    if SECRET_OPERATION in task["operations"]:
+        secrets = task.get("secrets")
+        if not (isinstance(secrets, list) and secrets and all(valid_reference(s) for s in secrets)):
+            return False
+    elif "secrets" in task:
         return False
     return (bool(task["repository_ids"]) == repositories
             and all(isinstance(task[k], str) and _NAME.fullmatch(task[k])
@@ -101,6 +111,13 @@ def parse_request(request):
                 or not _NAME.fullmatch(request["database"]):
             raise Deny("invalid_request", 400)
         return request
+    if operation == SECRET_OPERATION:
+        names = request.get("names")
+        if (set(request) != {"operation", "project", "names"} or not valid_project(request["project"])
+                or not isinstance(names, list) or not 0 < len(names) <= MAX_NAMES
+                or not all(valid_name(n) for n in names) or len(set(names)) != len(names)):
+            raise Deny("invalid_request", 400)
+        return request
     if not isinstance(operation, str) or operation not in CATALOG:
         raise Deny("unknown_operation")
     if set(request) != {"operation", "repository_id"} | CATALOG[operation]["fields"]:
@@ -133,10 +150,16 @@ def authorize(policy, binding, task_id, request, used, now):
     database = request["operation"] in DATABASE_CATALOG
     if database and request["database"] not in task["databases"]:
         raise Deny("database_not_granted")
-    if not database and request["repository_id"] not in task["repository_ids"]:
+    secrets = request["operation"] == SECRET_OPERATION
+    # All or nothing: one name outside the task refuses the whole request.
+    if secrets and not all(f"{request['project']}/{n}" in task["secrets"] for n in request["names"]):
+        raise Deny("secret_not_granted")
+    if not (database or secrets) and request["repository_id"] not in task["repository_ids"]:
         raise Deny("repository_not_granted")
     if used >= task["max_operations"]:
         raise Deny("budget_exhausted")
     if database:
         return {"database_role": DATABASE_CATALOG[request["operation"]]["role"]}
+    if secrets:
+        return {}
     return dict(CATALOG[request["operation"]]["permissions"])

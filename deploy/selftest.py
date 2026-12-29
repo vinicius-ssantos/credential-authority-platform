@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """A whole instance life with real containers and the emulator: init, use, restart, backup, loss, restore."""
+import hashlib
 import json
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -56,6 +58,75 @@ def operator_page(name, check, read):
     finally:
         page.shutdown()
         page.server_close()
+
+
+def secret_delivery(name, directory, share, check):
+    """Synthetic values only: the owner stores them, a granted program receives them, nothing else does."""
+    tool = [sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name]
+
+    def cap(*arguments, stdin=None):
+        return subprocess.run([*tool, *arguments], input=stdin, capture_output=True, text=True, timeout=900)
+
+    cap("start", "--share-file", share)  # The page's own test leaves the instance stopped.
+    values = {"DATABASE_URL": "postgres://synthetic:" + secrets.token_hex(12) + "@db/app",
+              "API_KEY": "synthetic-" + secrets.token_hex(16)}
+    printed = []
+    for variable, value in values.items():
+        done = cap("secret", "set", "demo", variable, stdin=value + "\n")
+        printed.append(done)
+    check("owner_stores_secrets", all(d.returncode == 0 for d in printed), printed[-1])
+    listed = cap("secret", "list", "demo")
+    printed.append(listed)
+    check("names_are_listed", listed.stdout.split() == sorted(values), listed)
+    manifest = Path(directory) / "cap.json"
+    manifest.write_text(json.dumps({"project": "demo", "secrets": sorted(values)}))
+    granted = cap("grant", "--secrets-from", str(manifest), "--operations", "3")
+    task = granted.stdout.strip()
+    printed.append(granted)
+    check("owner_grants_delivery", granted.returncode == 0 and task.startswith("task-"), granted)
+    # The program proves what it received without printing it.
+    probe = ("import hashlib,os,sys;print(hashlib.sha256((os.environ['API_KEY']+os.environ['DATABASE_URL'])"
+             ".encode()).hexdigest());sys.exit(7)")
+    expected = hashlib.sha256((values["API_KEY"] + values["DATABASE_URL"]).encode()).hexdigest()
+
+    def run(task_id, file=manifest):
+        done = cap("run", "--task", task_id, "--manifest", str(file), "--", sys.executable, "-c", probe)
+        printed.append(done)
+        return done
+
+    done = run(task)
+    check("program_receives_its_secrets_and_keeps_its_exit_code",
+          done.returncode == 7 and done.stdout.strip() == expected, done)
+    wider = Path(directory) / "wider.json"
+    wider.write_text(json.dumps({"project": "demo", "secrets": ["API_KEY", "DATABASE_URL", "OTHER_KEY"]}))
+    done = run(task, wider)
+    check("a_name_outside_the_grant_refuses_everything",
+          done.returncode == 1 and "secret_not_granted" in done.stderr and expected not in done.stdout, done)
+    wider.write_text(json.dumps({"project": "other", "secrets": ["API_KEY", "DATABASE_URL"]}))
+    done = run(task, wider)
+    check("another_project_is_refused", "secret_not_granted" in done.stderr, done)
+    cap("secret", "delete", "demo", "API_KEY")
+    done = run(task)
+    check("a_deleted_secret_is_not_delivered", "secret_not_found" in done.stderr and not done.stdout, done)
+    cap("secret", "set", "demo", "API_KEY", stdin=values["API_KEY"] + "\n")
+    backup = str(Path(directory) / "secrets.tar")
+    cap("backup", backup)
+    cap("destroy", "--yes")
+    cap("restore", backup, "--share-file", share)
+    granted = cap("grant", "--secrets-from", str(manifest))
+    task = granted.stdout.strip()
+    done = run(task)
+    check("secrets_survive_backup_and_restore", done.stdout.strip() == expected, done)
+    cap("revoke", task)
+    done = run(task)
+    check("revoked_task_receives_nothing", "task_revoked" in done.stderr and not done.stdout, done)
+    logs = subprocess.run(["docker", "logs", f"cap-live-{name}-broker"], capture_output=True, text=True)
+    audit = subprocess.run(["docker", "exec", f"cap-live-{name}-broker", "python", "-c",
+                            "print(open('/vol/audit/audit.jsonl').read()+open('/vol/admin/audit.jsonl').read())"],
+                           capture_output=True, text=True).stdout
+    seen = logs.stdout + logs.stderr + audit + "".join(d.stdout + d.stderr for d in printed)
+    check("audit_records_names", '"delivery"' in audit and "secret_change" in audit and "DATABASE_URL" in audit)
+    check("no_value_in_logs_audit_or_tool_output", not any(v in seen for v in values.values()))
 
 
 def main():
@@ -119,6 +190,7 @@ def main():
             done = cap("revoke", second)
             check("owner_revokes", done.returncode == 0 and "task_revoked" in read(second).stdout, done)
             operator_page(name, check, read)
+            secret_delivery(name, directory, share, check)
 
             # The pilot's own path: an existing RSA key is imported and the App is checked, against the emulator.
             cap("destroy", "--yes")
@@ -141,6 +213,9 @@ def main():
             check("pilot_instance_reads_with_the_imported_key",
                   done.returncode == 0 and "revoked_confirmed" in done.stdout, done)
             check("app_key_is_not_in_any_output", "PRIVATE KEY" not in done.stdout + done.stderr)
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name, "secret",
+                                   "set", "demo", "API_KEY"], input="x", capture_output=True, text=True, timeout=300)
+            check("pilot_has_no_secret_store", done.returncode != 0 and "no secret store" in done.stderr)
         finally:
             cap("destroy", "--yes")
     left = subprocess.run(["docker", "volume", "ls", "--quiet", "--filter", f"name=cap-live-{name}"],

@@ -42,7 +42,7 @@ async function refresh() {
   document.querySelectorAll("button.operator").forEach((b) => { b.disabled = state.role !== "operator"; });
   const now = Date.now() / 1000;
   const status = (t) => t.revoked ? "revoked" : t.expires_at <= now ? "expired" : "active";
-  const describe = (t) => `${t.id}: ${status(t)}, ${t.repository_ids.map(named).join(", ")}, ` +
+  const describe = (t) => `${t.id}: ${status(t)}, ${[...t.repository_ids.map(named), ...(t.secrets || [])].join(", ")}, ` +
     `${t.operations.join(" and ")}, ${t.used} of ${t.max_operations} requests, until ${when(t.expires_at)}`;
   items($("tasks"), state.tasks.map(describe), "No task yet: nothing is allowed.");
   items($("revoked"), state.tasks.filter((t) => t.revoked).map(describe), "None.");
