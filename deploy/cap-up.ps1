@@ -52,11 +52,16 @@ try {
 catch { Write-Host "cap-up: $_" }
 finally {
     py -B $cap --name $Name stop
-    if ($LASTEXITCODE) { Write-Host "cap-up: WARNING, the instance may still be running"; $failed = $true }
+    $stopped = $LASTEXITCODE -eq 0
     Remove-Item $share -Force -ErrorAction SilentlyContinue
     Set-Clipboard " "
-    foreach ($runner in $paused) { docker unpause $runner | Out-Null }
+    # A runner can reach Docker, so it stays paused unless the instance is known to be stopped.
+    if ($stopped) { foreach ($runner in $paused) { docker unpause $runner | Out-Null } }
     Pop-Location
+}
+if (-not $stopped) {
+    Write-Host "cap-up: WARNING, the instance may still be running. Stop it, then: docker unpause $paused"
+    exit 1
 }
 if ($failed) { exit 1 }
 Write-Host "cap-up: done; instance stopped, share file removed, clipboard cleared, runners resumed"
