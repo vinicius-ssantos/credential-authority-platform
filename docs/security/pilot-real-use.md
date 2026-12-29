@@ -9,8 +9,8 @@ records a new decision.
 ## Allowed
 
 - One persistent instance (`deploy/`) on the owner's own machine.
-- One GitHub App with read-only `contents` and `metadata`, installed on at most three repositories the owner
-  chooses, none holding secrets, third parties' data or production code.
+- One GitHub App with read-only `contents`, `metadata` and, if the owner adds it, `issues`, installed on at most
+  three repositories the owner chooses, none holding secrets, third parties' data or production code.
 - The owner alone creates the App, downloads its key, runs `init` and keeps the unseal share. No agent reads,
   receives or asks for the key, the share or a backup.
 
@@ -32,3 +32,7 @@ unexplained audit entry.
 - The signing key in custody signs any bytes the broker token asks for; limiting it to App tokens is code only.
 - A leaked App key reads the chosen repositories until it is deleted at GitHub.
 - The persistent instance has not run against real GitHub before this pilot.
+- Issue titles and bodies are written by whoever can open an issue, and in a public repository that is anyone.
+  CAP returns them unfiltered. An agent that reads them may meet text written to steer it, and must treat it as
+  data. Choose repositories with that in mind.
+- Reading issues has run only against the emulator.

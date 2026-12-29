@@ -23,7 +23,8 @@ python deploy/cap.py read --task <id printed by grant> --repository-id 1001 --pa
 ```
 
 To read issues instead of files, grant with `--issues`, then read with `--issues` (open issues) or `--issue N`.
-The pilot refuses it.
+On the pilot, the App needs
+**Issues: Read-only** first.
 
 ## Daily use
 
@@ -172,7 +173,8 @@ refuses `init`, `start`, `grant` and `restore`. No agent runs these steps or see
 
 1. Rehearse once with the synthetic steps above, then `destroy --yes` that instance.
 2. At GitHub, Settings, Developer settings, GitHub Apps, New GitHub App: no webhook; repository permissions
-   **Contents: Read-only** (Metadata is added by GitHub) and nothing else; "Only on this account".
+   **Contents: Read-only** (Metadata is added by GitHub), **Issues: Read-only** if you want issues, and nothing
+   else; "Only on this account".
 3. Generate a private key and save the `.pem` outside the repository. Note the App ID.
 4. Install the App with **Only select repositories** (one to three, none with secrets). The number at the end of
    the installation's page address is the installation ID.
