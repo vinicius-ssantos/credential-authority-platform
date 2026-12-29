@@ -7,10 +7,10 @@ pilot (docs/security/pilot-real-use.md): only the owner runs it, within the limi
 import argparse
 import contextlib
 import getpass
+import ipaddress
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
-from cap import pilot, vault  # noqa: E402
+from cap import manifest as manifests, pilot, vault  # noqa: E402
 from run import VOLUMES, Lab, create_network, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
@@ -45,6 +45,9 @@ def create_private(path):
 
 
 EMULATOR_URL = "http://provider:8081"
+# 100.64.0.0/10 is what mesh VPNs such as Tailscale hand out; it is not routed on the public internet.
+PRIVATE = tuple(ipaddress.IPv4Network(n) for n in
+                ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
 
 
 def require_open(config):
@@ -70,7 +73,7 @@ class Instance(Lab):
         return not docker(kind, "inspect", self.name(part), check=False).returncode
 
     def parts(self):
-        return [p for p in ("bao", "provider", "broker") if self.exists("container", p)]
+        return [p for p in ("bao", "provider", "broker", "relay") if self.exists("container", p)]
 
     def require(self):
         if not self.parts():
@@ -193,7 +196,30 @@ class Instance(Lab):
         return self.one_shot(action, stdin=json.dumps(request), module="cap.vault",
                              mounts=[("registry", "ro"), ("operator", "ro"), ("admin", "rw")])
 
-    def grant(self, repository_id, hours, operations, budget, secrets=None):
+    def listen(self, address):
+        """Publish the broker to other machines, through a relay that holds nothing."""
+        if self.enrolled_config().get("pilot"):
+            raise SystemExit("cap: the pilot is local only")
+        docker("rm", "--force", self.name("relay"), check=False)
+        if not self.exists("network", "front"):
+            create_network(self.name("front"), internal=False)
+        try:
+            self.run("relay", ["front", "ingress"], [], ["cap.relay"], extra=("--publish", f"{address}:8080"))
+        except RuntimeError:
+            docker("rm", "--force", self.name("relay"), check=False)
+            raise SystemExit(f"cap: cannot listen on {address}: is that address up and the port free?") from None
+        self.persist("relay")
+
+    def unlisten(self):
+        docker("rm", "--force", self.name("relay"), check=False)
+        docker("network", "rm", self.name("front"), check=False)
+
+    def export_identity(self):
+        """The remote client's certificate and keys, once, for the owner to carry to the other machine."""
+        return self.one_shot("remote-identity", mounts=[("registry", "ro"), ("client", "ro")],
+                             extra=("--log-driver", "none"))
+
+    def grant(self, repository_id, hours, operations, budget, secrets=None, principal="agent"):
         config = self.enrolled_config()
         require_open(config)
         if secrets and config.get("pilot"):
@@ -201,7 +227,7 @@ class Instance(Lab):
         expires = int(time.time() + hours * 3600)
         if config.get("pilot"):
             expires = min(expires, pilot.END)
-        task = {"id": "task-" + uuid.uuid4().hex[:12], "principal": "agent", "project": "local",
+        task = {"id": "task-" + uuid.uuid4().hex[:12], "principal": principal, "project": "local",
                 "environment": "live", "operations": operations,
                 "repository_ids": [repository_id] if repository_id else [], **({"secrets": secrets} if secrets else {}),
                 "expires_at": expires, "max_operations": budget}
@@ -269,11 +295,11 @@ class Instance(Lab):
             self.start(share_file)
 
     def destroy(self):
-        for part in ("broker", "provider", "bao", "deploy", "tool", "agent"):
+        for part in ("relay", "broker", "provider", "bao", "deploy", "tool", "agent"):
             docker("rm", "--force", "--volumes", self.name(part), check=False)
         for volume in KEPT:
             docker("volume", "rm", "--force", self.name(volume), check=False)
-        for network in ("ingress", "backend", "egress"):
+        for network in ("front", "ingress", "backend", "egress"):
             docker("network", "rm", self.name(network), check=False)
         docker("image", "rm", "--force", self.image, check=False)
 
@@ -305,28 +331,17 @@ def pilot_settings(args):
     return config, outside_repository(args.key_file).read_bytes()
 
 
-def manifest(path):
-    """What a program says it needs: names only. It is repository content, so it grants nothing by itself."""
+def listen_address(value):
+    """ADDRESS:PORT on a private or loopback IPv4 address. A public or wildcard address is refused."""
+    host, _, port = value.rpartition(":")
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8"))
-        project, names = document["project"], document["secrets"]
-    except (OSError, ValueError, KeyError, TypeError):
-        raise SystemExit(f'cap: {path} is not {{"project": "...", "secrets": ["NAME"]}}') from None
-    if not (vault.valid_project(project) and isinstance(names, list) and 0 < len(names) <= vault.MAX_NAMES
-            and all(vault.valid_name(n) for n in names) and len(set(names)) == len(names)):
-        raise SystemExit(f"cap: {path} has an invalid project or variable name")
-    return project, names
-
-
-def run_with(command, values):
-    """Start the program with the values in its environment only: nothing is written to disk."""
-    if not command:
-        raise SystemExit("cap: give the program after --")
-    program = shutil.which(command[0]) or command[0]
-    try:
-        return subprocess.run([program, *command[1:]], env={**os.environ, **values}, check=False).returncode
-    except OSError:
-        raise SystemExit(f"cap: cannot start {command[0]}") from None
+        address = ipaddress.IPv4Address(host)
+        number = int(port)
+    except ValueError:
+        raise SystemExit("cap: --address takes IPv4:PORT") from None
+    if not (0 < number < 65536 and any(address in network for network in PRIVATE)):
+        raise SystemExit("cap: listen only on a private or loopback address, such as a VPN's 100.x address")
+    return f"{address}:{number}"
 
 
 def main(argv=None):
@@ -351,6 +366,11 @@ def main(argv=None):
     grant.add_argument("--hours", type=float, default=1)
     grant.add_argument("--operations", type=int, default=50)
     grant.add_argument("--metadata-only", action="store_true")
+    grant.add_argument("--remote", action="store_true", help="for the client on another machine")
+    remote = commands.add_parser("remote").add_subparsers(dest="action", required=True)
+    remote.add_parser("listen").add_argument("--address", required=True, help="private IPv4:PORT, never public")
+    remote.add_parser("close")
+    remote.add_parser("export").add_argument("file")
     secret = commands.add_parser("secret").add_subparsers(dest="action", required=True)
     for action in ("set", "delete", "list"):
         sub = secret.add_parser(action)
@@ -400,15 +420,26 @@ def main(argv=None):
         output = instance.secret(args.action, args.project, getattr(args, "variable", None), value)
         print("\n".join(json.loads(output)) if args.action == "list" else output)
     elif args.command == "run":
-        project, names = manifest(args.manifest)
+        project, names = manifests.load(args.manifest)
         command = args.program[1:] if args.program[:1] == ["--"] else args.program
-        return run_with(command, instance.deliver(args.task, project, names))
+        return manifests.run_with(command, instance.deliver(args.task, project, names))
+    elif args.command == "remote" and args.action == "listen":
+        instance.listen(listen_address(args.address))
+    elif args.command == "remote" and args.action == "close":
+        instance.unlisten()
+    elif args.command == "remote":
+        bundle = instance.export_identity()
+        with create_private(outside_repository(args.file)) as stream:
+            stream.write(bundle.encode())
     elif args.command == "grant" and args.secrets_from:
-        project, names = manifest(args.secrets_from)
+        project, names = manifests.load(args.secrets_from)
         references = [f"{project}/{n}" for n in names]
         print("granting delivery of: " + ", ".join(references), file=sys.stderr)
-        print(instance.grant(None, args.hours, ["secrets.read"], args.operations, references))
+        print(instance.grant(None, args.hours, ["secrets.read"], args.operations, references,
+                             "remote" if args.remote else "agent"))
     elif args.command == "grant":
+        if args.remote:
+            raise SystemExit("cap: the remote client is for --secrets-from only")
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
         task = instance.grant(args.repository_id, args.hours, operations, args.operations)
         print(task)

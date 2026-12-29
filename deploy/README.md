@@ -69,6 +69,44 @@ What this does **not** protect against:
 - `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and similar names are refused: they change what runs.
 - An instance created before this feature has no secret store; only `init` creates one.
 
+## A client on another machine
+
+CAP can stay on one machine and your programs run on another. **Synthetic values only.** The other machine needs
+Python and two packages, not Docker:
+
+```bash
+python -m pip install PyJWT==2.15.0 cryptography==50.0.1
+```
+
+On the CAP machine, publish the broker on a **private** address (a VPN's `100.x`, your LAN, or `127.0.0.1` for an
+SSH tunnel; public and wildcard addresses are refused), export the client's identity once and grant it the names:
+
+```bash
+python deploy/cap.py remote listen --address 100.64.0.2:8443
+```
+
+```bash
+python deploy/cap.py remote export ../cap-remote-identity.json
+```
+
+```bash
+python deploy/cap.py grant --secrets-from cap.json --remote
+```
+
+Carry the identity file to the other machine over a channel you trust, delete the copy left behind, and run there:
+
+```bash
+python deploy/cap_remote.py --identity ../cap-remote-identity.json --server 100.64.0.2:8443 --task TASK -- npm start
+```
+
+`remote close` removes the way in. Know before relying on it:
+
+- **The identity file is a key.** Whoever has it and can reach the address receives what the remote tasks list, until
+  the task ends. It is valid for 365 days and there is one per instance; to replace it, re-create the instance.
+- The relay that publishes the port holds no key; TLS runs from the client to the broker.
+- Keep the two clocks in step: a request signed more than a few seconds off is refused.
+- `remote listen` again after a `restore`, and after a reboot if the private address comes up after Docker.
+
 ## In the browser
 
 ```bash
