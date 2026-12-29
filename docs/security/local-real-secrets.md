@@ -23,7 +23,7 @@ managing or rotating anything at a provider. Changing what runs in production ne
 ## How it is used
 
 Start and unseal, grant for the shortest useful time, run, then `stop`. The self-hosted CI runner on that computer
-is stopped while the instance is running: it can reach Docker.
+is paused or stopped while the instance is running: it can reach Docker.
 
 ## Stop at once
 
