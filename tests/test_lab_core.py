@@ -291,11 +291,15 @@ class EnvImportTest(unittest.TestCase):
     def test_what_could_be_read_differently_is_refused_without_showing_it(self):
         from cap import dotenv
 
-        for text in (b"A=hidden${B}\n", b"A=\"hidden$B\"\n", b"A=hidden$$x\n", b"A='hidden\nrest'\n", b"A=\n", b"B=1\n",
+        for text in (b"A='hidden\nA=second\n'\n", b"B=\"x\nA=hidden\n", b"B='x\nA=hidden\n'\n", b"A=hidden${B}\n", b"A=\"hidden$B\"\n", b"A=hidden$$x\n", b"A='hidden\nrest'\n", b"A=\n", b"B=1\n",
                      b"\xff\xfeA\x00"):
             with self.assertRaises(dotenv.Unreadable, msg=text) as raised:
                 self.read(text, ["A"])
             self.assertNotIn("hidden", str(raised.exception))
+
+    def test_a_line_inside_another_value_is_not_an_assignment(self):
+        text = b"A=real\nKEY=\"-----\nA=not \\\" this\n-----\"\nC=x\x0cy\n"
+        self.assertEqual(self.read(text, ["A", "C"]), {"A": "real", "C": "x\x0cy"})
 
     def test_names_differ_in_more_than_case_and_reserved_ones_stay_refused(self):
         from cap import vault

@@ -33,7 +33,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
-def request_json(method, url, body=None, headers=None, timeout=5, context=None):
+def request_json(method, url, body=None, headers=None, timeout=5, context=None, limit=MAX_RESPONSE):
     """Return (status, parsed JSON). Transport failures raise OSError."""
     data = body if isinstance(body, bytes) or body is None else json.dumps(body).encode()
     request = urllib.request.Request(url, data=data, method=method, headers=headers or {})
@@ -41,12 +41,12 @@ def request_json(method, url, body=None, headers=None, timeout=5, context=None):
         urllib.request.ProxyHandler({}), _NoRedirect, urllib.request.HTTPSHandler(context=context))
     try:
         with opener.open(request, timeout=timeout) as response:
-            status, raw = response.status, response.read(MAX_RESPONSE + 1)
+            status, raw = response.status, response.read(limit + 1)
     except urllib.error.HTTPError as error:
-        status, raw = error.code, error.read(MAX_RESPONSE + 1)
+        status, raw = error.code, error.read(limit + 1)
     except http.client.HTTPException as error:
         raise OSError("malformed response") from error
-    if len(raw) > MAX_RESPONSE:
+    if len(raw) > limit:
         raise OSError("response too large")
     try:
         return status, json.loads(raw) if raw else {}

@@ -144,6 +144,15 @@ def imported_from_a_file(directory, check, cap, printed):
     listed = cap("secret", "list", "partial")
     check("a_missing_name_stores_nothing", done.returncode == 1 and "ABSENT" in done.stderr
           and not listed.stdout.split(), done)
+    # The largest reply there can be: each byte of this value takes six in JSON.
+    largest = names[:64]
+    source.write_text("".join(f"{n}={chr(1) * 4096}\n" for n in largest))
+    manifest.write_text(json.dumps({"project": "large", "secrets": largest}))
+    cap("secret", "import", "--manifest", str(manifest), "--from", str(source))
+    task = cap("grant", "--secrets-from", str(manifest)).stdout.strip()
+    done = cap("run", "--task", task, "--manifest", str(manifest), "--", sys.executable, "-c",
+               "import os;print(len(os.environ['default']))")
+    check("the_largest_possible_delivery_arrives", done.stdout.strip() == "4096", done)
     source.unlink()
 
 

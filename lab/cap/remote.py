@@ -18,6 +18,7 @@ from pathlib import Path
 import jwt
 
 from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
+from .vault import MAX_DELIVERY
 
 SERVER_NAME = "broker"
 ISSUER = "cap-lab-enrollment"
@@ -76,7 +77,7 @@ def fetch(bundle, host, port, task, project, names):
                 "Authorization": assertion_header,
                 "Content-Type": "application/json"})
             response = connection.getresponse()
-            reply = json.loads(response.read(4 * 1024 * 1024))
+            reply = json.loads(response.read(MAX_DELIVERY))
             status = response.status
         finally:
             connection.close()

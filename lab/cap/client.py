@@ -12,6 +12,7 @@ import jwt
 
 from .common import request_json
 from .identity import AUDIENCE, TOKEN_TYPE, thumbprint
+from .vault import MAX_DELIVERY
 
 
 def main(spec):
@@ -40,7 +41,7 @@ def main(spec):
         try:
             payload = body if "raw" in spec else json.dumps(sent).encode()
             status, response = request_json("POST", "https://broker:8080/v1/operations", payload,
-                                            headers, timeout=30, context=context)
+                                            headers, timeout=30, context=context, limit=MAX_DELIVERY)
         except OSError:
             status, response = 0, {"reason": "tls_refused"}
         return {"status": status, "body": response}

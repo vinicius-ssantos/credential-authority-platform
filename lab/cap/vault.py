@@ -16,6 +16,7 @@ WRITER_TOKEN = "/vol/operator/secret-writer-token"
 ADMIN_AUDIT = "/vol/admin/audit.jsonl"
 MAX_VALUE = 4096
 MAX_NAMES = 64
+MAX_DELIVERY = 4 * 1024 * 1024  # Above the largest reply: every value at its limit, escaped in JSON.
 _PROJECT = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 # Names that change which code a program runs. Delivering one would be more than handing over a secret.
