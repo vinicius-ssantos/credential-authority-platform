@@ -16,4 +16,23 @@ old time until it is recreated.
 
 This is machine time only: it leaves out noticing the problem, fetching the share, the backup and the image build
 on a new machine, and a new App key at the provider. RPO is the time since the last backup, which nothing schedules.
-No SLO, RTO or RPO target has been set by the owner. NOT_TESTED on the owner's machine and with the real App.
+NOT_TESTED on the owner's machine and with the real App.
+
+## Targets
+
+Accepted by the owner on 2026-12-29, for one operator and one instance used on demand.
+
+| Objective | Target | Measured |
+|---|---|---|
+| Allowed read | 95% within 2 s | p50 0.74 s, p95 0.83 s, max 0.92 s; 100 reads, none failed |
+| A revocation takes effect | within 5 s | the command took 1.55 s and the next read was denied (once) |
+| RTO: working again after the instance is lost | within 1 hour | machine part only, `restore` about 5 s (above) |
+| RPO | no task change lost: `backup` after every grant or revocation | nothing does or reminds this |
+| Availability | none | not applicable |
+
+Read and revocation were measured at commit `4518b786375413f7cc02cdfdf22b05e7bc10702a`, synthetic instance with the
+emulator, 4-CPU disposable container, one run each. NOT_TESTED: the real provider, the owner's machine, concurrent
+reads, a whole recovery timed including the share, the backup and a new App key.
+
+A restore brings back the policy of its backup, so a task revoked afterwards works again until revoked again or
+expired. A task lasts at most 24 hours, so a backup older than that restores no live task.
