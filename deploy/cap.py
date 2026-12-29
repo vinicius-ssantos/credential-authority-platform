@@ -6,9 +6,11 @@ pilot (docs/security/pilot-real-use.md): only the owner runs it, within the limi
 """
 import argparse
 import contextlib
+import getpass
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -18,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
-from cap import pilot  # noqa: E402
+from cap import pilot, vault  # noqa: E402
 from run import VOLUMES, Lab, create_network, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
@@ -87,8 +89,8 @@ class Instance(Lab):
         if self.egress and not self.exists("network", "egress"):
             create_network(self.name("egress"), internal=False)
 
-    def one_shot(self, command, stdin=None, extra=(), mounts=(), networks=("backend",)):
-        result = self.run("deploy", list(networks), mounts, ["cap.deploy", command], detach=False, extra=extra,
+    def one_shot(self, command, stdin=None, extra=(), mounts=(), networks=("backend",), module="cap.deploy"):
+        result = self.run("deploy", list(networks), mounts, [module, command], detach=False, extra=extra,
                           stdin=stdin)
         if result.returncode:
             raise SystemExit("cap: " + (result.stderr.strip().splitlines() or ["failed"])[-1])
@@ -184,17 +186,40 @@ class Instance(Lab):
             raise SystemExit(f"cap: refused: {reply.get('refused')}")
         return reply
 
-    def grant(self, repository_id, hours, operations, budget):
+    def secret(self, action, project, name=None, value=None):
+        if self.enrolled_config().get("pilot"):
+            raise SystemExit("cap: the pilot has no secret store")
+        request = {"project": project, **({"name": name} if name else {}), **({"value": value} if value else {})}
+        return self.one_shot(action, stdin=json.dumps(request), module="cap.vault",
+                             mounts=[("registry", "ro"), ("operator", "ro"), ("admin", "rw")])
+
+    def grant(self, repository_id, hours, operations, budget, secrets=None):
         config = self.enrolled_config()
         require_open(config)
+        if secrets and config.get("pilot"):
+            raise SystemExit("cap: the pilot has no secret store")
         expires = int(time.time() + hours * 3600)
         if config.get("pilot"):
             expires = min(expires, pilot.END)
         task = {"id": "task-" + uuid.uuid4().hex[:12], "principal": "agent", "project": "local",
-                "environment": "live", "operations": operations, "repository_ids": [repository_id],
+                "environment": "live", "operations": operations,
+                "repository_ids": [repository_id] if repository_id else [], **({"secrets": secrets} if secrets else {}),
                 "expires_at": expires, "max_operations": budget}
         self.change({"action": "grant_task", "task": task})
         return task["id"]
+
+    def deliver(self, task, project, names):
+        """The values, over a container whose output Docker does not keep."""
+        spec = {"as": "agent", "task": task,
+                "request": {"operation": "secrets.read", "project": project, "names": names}}
+        result = self.run("agent", ["ingress"], [("client", "ro")], ["cap.client", json.dumps(spec)], detach=False,
+                          extra=("--log-driver", "none"))
+        if result.returncode:
+            raise SystemExit("cap: the delivery call failed")
+        reply = json.loads(result.stdout)[0]
+        if reply["status"] != 200:
+            raise SystemExit(f"cap: refused: {reply['body'].get('reason')}")
+        return reply["body"]["result"]["values"]
 
     def read(self, task, repository_id, path):
         request = {"operation": "repo.read_content" if path else "repo.read_metadata", "repository_id": repository_id}
@@ -280,6 +305,30 @@ def pilot_settings(args):
     return config, outside_repository(args.key_file).read_bytes()
 
 
+def manifest(path):
+    """What a program says it needs: names only. It is repository content, so it grants nothing by itself."""
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+        project, names = document["project"], document["secrets"]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit(f'cap: {path} is not {{"project": "...", "secrets": ["NAME"]}}') from None
+    if not (vault.valid_project(project) and isinstance(names, list) and 0 < len(names) <= vault.MAX_NAMES
+            and all(vault.valid_name(n) for n in names) and len(set(names)) == len(names)):
+        raise SystemExit(f"cap: {path} has an invalid project or variable name")
+    return project, names
+
+
+def run_with(command, values):
+    """Start the program with the values in its environment only: nothing is written to disk."""
+    if not command:
+        raise SystemExit("cap: give the program after --")
+    program = shutil.which(command[0]) or command[0]
+    try:
+        return subprocess.run([program, *command[1:]], env={**os.environ, **values}, check=False).returncode
+    except OSError:
+        raise SystemExit(f"cap: cannot start {command[0]}") from None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--name", default="main")
@@ -296,10 +345,22 @@ def main(argv=None):
     commands.add_parser("start").add_argument("--share-file", required=True)
     commands.add_parser("stop")
     grant = commands.add_parser("grant")
-    grant.add_argument("--repository-id", type=int, required=True)
+    target = grant.add_mutually_exclusive_group(required=True)
+    target.add_argument("--repository-id", type=int)
+    target.add_argument("--secrets-from", help="a manifest: grant delivery of the names in it")
     grant.add_argument("--hours", type=float, default=1)
     grant.add_argument("--operations", type=int, default=50)
     grant.add_argument("--metadata-only", action="store_true")
+    secret = commands.add_parser("secret").add_subparsers(dest="action", required=True)
+    for action in ("set", "delete", "list"):
+        sub = secret.add_parser(action)
+        sub.add_argument("project")
+        if action != "list":
+            sub.add_argument("variable")
+    run = commands.add_parser("run", help="run a program with its secrets: run --task T -- program args")
+    run.add_argument("--task", required=True)
+    run.add_argument("--manifest", default="cap.json")
+    run.add_argument("program", nargs=argparse.REMAINDER)
     commands.add_parser("revoke").add_argument("task")
     read = commands.add_parser("read")
     read.add_argument("--task", required=True)
@@ -329,6 +390,24 @@ def main(argv=None):
         instance.start(args.share_file)
     elif args.command == "stop":
         instance.stop()
+    elif args.command == "secret":
+        value = None
+        if args.action == "set":  # Never an argument: it would stay in the shell history and process list.
+            value = (getpass.getpass(f"value of {args.variable}: ") if sys.stdin.isatty()
+                     else sys.stdin.read().removesuffix("\n"))
+            if not vault.valid_value(value):
+                raise SystemExit(f"cap: a value has 1 to {vault.MAX_VALUE} bytes and no NUL")
+        output = instance.secret(args.action, args.project, getattr(args, "variable", None), value)
+        print("\n".join(json.loads(output)) if args.action == "list" else output)
+    elif args.command == "run":
+        project, names = manifest(args.manifest)
+        command = args.program[1:] if args.program[:1] == ["--"] else args.program
+        return run_with(command, instance.deliver(args.task, project, names))
+    elif args.command == "grant" and args.secrets_from:
+        project, names = manifest(args.secrets_from)
+        references = [f"{project}/{n}" for n in names]
+        print("granting delivery of: " + ", ".join(references), file=sys.stderr)
+        print(instance.grant(None, args.hours, ["secrets.read"], args.operations, references))
     elif args.command == "grant":
         operations = ["repo.read_metadata"] + ([] if args.metadata_only else ["repo.read_content"])
         task = instance.grant(args.repository_id, args.hours, operations, args.operations)

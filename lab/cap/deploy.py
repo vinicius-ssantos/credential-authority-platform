@@ -19,6 +19,11 @@ LIFETIME = datetime.timedelta(days=365)
 # The longest period the server allows by default. An instance left off longer must be restored or re-created.
 PERIOD = "768h"
 RENEW_POLICY = SIGNER_POLICY + 'path "auth/token/renew-self" { capabilities = ["update"] }\n'
+SECRET_READ = 'path "kv/data/projects/*" { capabilities = ["read"] }\n'
+# The owner's tool writes and removes values and lists names. It has no read on the values.
+SECRET_WRITE = '''path "kv/data/projects/*" { capabilities = ["create", "update"] }
+path "kv/metadata/projects/*" { capabilities = ["list", "delete"] }
+'''
 AGENT = {"subject": "agent", "project": "local", "environment": "live"}
 
 
@@ -77,7 +82,18 @@ def enroll(pem=None):
     write("/vol/provider/app-public.pem", key)
     write(custody.LEDGER, "")
     custody.note({"event": "key_baseline", "public_key": key})
-    bao("PUT", "sys/policies/acl/cap-signer", {"policy": RENEW_POLICY}, root)
+    signer_policy = RENEW_POLICY
+    if not config.get("pilot"):  # The pilot is read-only GitHub; it has no secret store.
+        bao("POST", "sys/mounts/kv", {"type": "kv", "options": {"version": "2"}}, root)
+        bao("PUT", "sys/policies/acl/cap-secret-writer", {"policy": SECRET_WRITE}, root)
+        writer = bao("POST", "auth/token/create-orphan",
+                     {"policies": ["cap-secret-writer"], "no_default_policy": True, "period": PERIOD,
+                      "renewable": True}, root)["auth"]
+        write("/vol/operator/secret-writer-token", writer["client_token"])
+        write("/vol/registry/secret-writer-accessor", writer["accessor"])
+        signer_policy += SECRET_READ + ('path "auth/token/renew-accessor" {\n  capabilities = ["update"]\n'
+                                        '  allowed_parameters = { "accessor" = ["%s"] }\n}\n' % writer["accessor"])
+    bao("PUT", "sys/policies/acl/cap-signer", {"policy": signer_policy}, root)
     write("/vol/broker/bao-token", bao(
         "POST", "auth/token/create-orphan",
         {"policies": ["cap-signer"], "no_default_policy": True, "period": PERIOD, "renewable": True},
@@ -119,7 +135,8 @@ def verify_app():
     print("app within the pilot")
 
 
-SHOWN = ("ts", "event", "task", "operation", "repository_id", "state", "reason", "correlation", "grant_id")
+SHOWN = ("ts", "event", "task", "operation", "repository_id", "project", "names", "state", "reason",
+         "correlation", "grant_id")
 
 
 def used_by_task(entries):

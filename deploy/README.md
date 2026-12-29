@@ -1,8 +1,8 @@
 # A persistent CAP instance on one machine
 
 What it does: an agent reads a file or the metadata of a GitHub repository without ever holding a GitHub token.
-You decide which repository, for how long and how many times. What it does **not** do: deliver secrets or
-environment variables to your programs.
+You decide which repository, for how long and how many times. It can also keep a project's variables in custody and
+start a program with them ([below](#variables-for-your-programs)): **synthetic values only for now**.
 
 Needs Docker and Python 3.11 or later. Run from the repository root. On Windows use `py` where this guide says
 `python`. An instance uses two Docker networks, the pilot three; on `all predefined address pools have been
@@ -29,6 +29,45 @@ python deploy/cap.py read --task <id printed by grant> --repository-id 1001 --pa
 - A task lasts at most 24 hours. Its budget counts every request the policy admits, failed ones included.
 - The broker renews its signing token. An instance left off for more than 32 days must be re-created.
 - Certificates last 365 days; after that, re-create the instance.
+
+## Variables for your programs
+
+**Synthetic values only.** Real secrets are not authorized by the project's rules yet.
+
+Store each value once. It is asked for without echo, or read from standard input, never taken as an argument:
+
+```bash
+python deploy/cap.py secret set demo API_KEY
+```
+
+`secret list demo` shows names; `secret delete demo API_KEY` removes one. No command shows a value.
+
+In your project, list the names it needs in `cap.json`. The file holds no value and may be committed:
+
+```json
+{"project": "demo", "secrets": ["API_KEY"]}
+```
+
+Grant exactly those names, then start the program with them in its environment:
+
+```bash
+python deploy/cap.py grant --secrets-from cap.json --hours 1
+```
+
+```bash
+python deploy/cap.py run --task TASK --manifest cap.json -- npm start
+```
+
+No `.env` file is written. A name outside the grant refuses the whole request. Each delivery records the task,
+project and names, never the values.
+
+What this does **not** protect against:
+
+- **The program receives the value** and can print, store or send it. So can anyone who chose what that program does:
+  do not let an agent pick the command you run with your secrets.
+- Revoking a task stops later deliveries only. To take a delivered value back, change it where it was issued.
+- `PATH`, `NODE_OPTIONS`, `LD_*`, `GIT_*` and similar names are refused: they change what runs.
+- An instance created before this feature has no secret store; only `init` creates one.
 
 ## In the browser
 

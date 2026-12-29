@@ -213,6 +213,33 @@ class DatabaseTaskTest(unittest.TestCase):
                 parse_request(dict(request, **extra))
 
 
+class SecretTaskTest(unittest.TestCase):
+    BINDING = {"subject": "a", "project": "p", "environment": "lab"}
+    TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab", "operations": ["secrets.read"],
+            "repository_ids": [], "secrets": ["demo/API_KEY", "demo/DATABASE_URL"], "expires_at": 100,
+            "max_operations": 1, "revoked": False}
+    REQUEST = {"operation": "secrets.read", "project": "demo", "names": ["API_KEY"]}
+
+    def test_a_task_lists_project_and_name_pairs_and_nothing_wider(self):
+        self.assertTrue(valid_task(self.TASK))
+        for bad in ([], "demo/API_KEY", ["demo"], ["demo/*"], ["*/API_KEY"], ["demo/PATH"], ["demo/LD_PRELOAD"],
+                    ["demo/GIT_SSH_COMMAND"], ["demo/NODE_OPTIONS"], ["demo/a_key"], ["Demo/KEY"]):
+            self.assertFalse(valid_task(dict(self.TASK, secrets=bad)), bad)
+        self.assertFalse(valid_task({k: v for k, v in self.TASK.items() if k != "secrets"}))
+        self.assertFalse(valid_task(dict(self.TASK, repository_ids=[1])))
+
+    def test_one_name_outside_the_task_refuses_the_request(self):
+        rules = {"tasks": [self.TASK]}
+        self.assertEqual(authorize(rules, self.BINDING, "t", parse_request(dict(self.REQUEST)), 0, 0), {})
+        for change in ({"names": ["API_KEY", "OTHER"]}, {"project": "other"}):
+            with self.assertRaisesRegex(Deny, "secret_not_granted"):
+                authorize(rules, self.BINDING, "t", dict(self.REQUEST, **change), 0, 0)
+        for change in ({"names": []}, {"names": "API_KEY"}, {"names": ["API_KEY", "API_KEY"]}, {"names": ["../x"]},
+                       {"project": "a/b"}, {"value": "x"}):
+            with self.assertRaisesRegex(Deny, "invalid_request"):
+                parse_request(dict(self.REQUEST, **change))
+
+
 class PolicyTest(unittest.TestCase):
     BINDING = {"subject": "a", "project": "p", "environment": "lab"}
     TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab",

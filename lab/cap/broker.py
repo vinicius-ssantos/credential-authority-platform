@@ -10,7 +10,7 @@ from datetime import datetime
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from . import custody, database, identity, policy, registry
+from . import custody, database, identity, policy, registry, vault
 from .audit import AuditLog
 from .common import Deny, JsonHandler, load_json, serve_until_stopped
 from .issuer import Provider, Signer, typed_result
@@ -49,12 +49,13 @@ def scope_matches(issued, permissions, repository_id):
 
 
 class Broker:
-    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path, databases=None):
+    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path, databases=None, secrets=None):
         self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
         self.limiter = Limiter()
         self.databases = databases or {}
+        self.secrets = secrets
 
     def rate_limit(self):
         try:
@@ -108,9 +109,11 @@ class Broker:
                 self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
                                    "operation": request["operation"], "repository_id": request.get("repository_id"),
-                                   **({"database": request["database"]} if "database" in request else {}),
+                                   **{k: request[k] for k in ("database", "project", "names") if k in request},
                                    "policy_version": rules["version"], "policy_digest": registry.digest(rules)})
             run = self.query if "database" in request else self.execute
+            if request["operation"] == policy.SECRET_OPERATION:
+                run = self.deliver
             return 200, run(correlation, principal, claims["task"], request, permissions)
         except Deny as denial:
             try:
@@ -209,6 +212,18 @@ class Broker:
         return {"decision": "allow", "correlation_id": correlation, "result": {"rows": rows},
                 "grant_state": revocation}
 
+    def deliver(self, correlation, principal, task, request, permissions):
+        """Hand a program its secrets. There is no grant to revoke: once sent, a value is out of CAP's reach."""
+        if self.secrets is None:
+            raise Deny("secrets_unavailable", 503)
+        values = {name: self.secrets.read(request["project"], name) for name in request["names"]}
+        if self.contained(principal):
+            raise Deny("principal_contained")
+        # Recorded before the answer: if it cannot be recorded, nothing is delivered.
+        self.state.record({"event": "delivery", "correlation": correlation, "principal": principal, "task": task,
+                           "project": request["project"], "names": request["names"]})
+        return {"decision": "allow", "correlation_id": correlation, "result": {"values": values}}
+
     def revoke(self, token, request):
         """Confirmed only with provider acknowledgement and a denied follow-up read.
 
@@ -279,13 +294,21 @@ def tls_context(certificate, key, authority):
 RENEW_SECONDS = 6 * 3600
 
 
-def renew_custody_token(bao_url, token):
-    """A persistent broker keeps its periodic signing token alive. A sealed or absent custody is retried."""
+def renew_custody_token(bao_url, token, accessor=None):
+    """A persistent broker keeps its periodic signing token alive. A sealed or absent custody is retried.
+
+    With an accessor it also keeps the owner's write-only token alive, which it can renew but not use."""
     while True:
         try:
             status, _ = custody.call("POST", bao_url + "/v1/auth/token/renew-self", {}, token)
         except OSError:
             status = None
+        if status == 200 and accessor:
+            try:
+                status, _ = custody.call("POST", bao_url + "/v1/auth/token/renew-accessor", {"accessor": accessor},
+                                         token)
+            except OSError:
+                status = None
         if status != 200:
             print("custody_token_not_renewed", status, flush=True)
         time.sleep(RENEW_SECONDS if status == 200 else 60)
@@ -322,15 +345,18 @@ def main():
                custody.context()),
         Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json",
         database.engines("/vol/registry/database.json", os.environ["BAO_URL"],
-                         Path("/vol/broker/bao-token").read_text().strip()))
+                         Path("/vol/broker/bao-token").read_text().strip()),
+        vault.Store(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()))
     try:
         state.require_current()
         broker.recover_open_grants()
     except Deny as denial:
         print("startup_quarantine", denial.reason, flush=True)
     if os.environ.get("CAP_RENEW_CUSTODY_TOKEN"):
+        writer = Path("/vol/registry/secret-writer-accessor")
         threading.Thread(target=renew_custody_token, daemon=True,
-                         args=(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip())).start()
+                         args=(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip(),
+                               writer.read_text().strip() if writer.exists() else None)).start()
     serve(broker, tls_context("/vol/broker/tls.crt", "/vol/broker/tls.key", "/vol/registry/ca.crt"))
 
 
