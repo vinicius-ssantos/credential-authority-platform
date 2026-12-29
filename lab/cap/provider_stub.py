@@ -87,12 +87,27 @@ class Handler(JsonHandler):
                                     "content": "A" * (2 * 1024 * 1024)})
         if len(parts) == 3:
             return self.reply(200, {"id": repository, "name": parts[2], "private": True})
+        if parts[3].partition("?")[0] == "issues":
+            return self.issues(grant, parts)
         if grant["permissions"].get("contents") != "read" or parts[3:] != ["contents", "README.md"]:
             raise Deny("not_found", 404)
         return self.reply(200, {
             "type": "file", "encoding": "base64", "sha": "0" * 40,
             "content": base64.b64encode(b"synthetic fixture marker").decode(),
             "download_url": "https://invalid.example/raw?token=" + self.bearer()})
+
+    def issues(self, grant, parts):
+        if grant["permissions"].get("issues") != "read":
+            raise Deny("forbidden", 403)
+        found = [{"number": n, "title": f"synthetic issue {n}", "state": "open", "body": "synthetic body",
+                  "comments_url": "https://invalid.example/?token=" + self.bearer()} for n in (1, 2)]
+        found[1]["pull_request"] = {"url": "https://invalid.example/pull"}
+        if len(parts) == 4:
+            return self.reply(200, found)
+        for issue in found:
+            if parts[4] == str(issue["number"]):
+                return self.reply(200, issue)
+        raise Deny("not_found", 404)
 
     def repository(self, parts, grant):
         full_name = "/".join(parts[1:3])

@@ -8,6 +8,8 @@ from .vault import MAX_NAMES, distinct, valid_name, valid_project, valid_referen
 CATALOG = {
     "repo.read_metadata": {"permissions": {"metadata": "read"}, "fields": set()},
     "repo.read_content": {"permissions": {"contents": "read", "metadata": "read"}, "fields": {"path"}},
+    "repo.list_issues": {"permissions": {"issues": "read", "metadata": "read"}, "fields": set()},
+    "repo.read_issue": {"permissions": {"issues": "read", "metadata": "read"}, "fields": {"number"}},
 }
 # Database reads are named queries: the caller picks a name, never SQL. The login they use stays in the broker.
 DATABASE_CATALOG = {
@@ -123,6 +125,9 @@ def parse_request(request):
     if set(request) != {"operation", "repository_id"} | CATALOG[operation]["fields"]:
         raise Deny("invalid_request", 400)
     if type(request["repository_id"]) is not int:
+        raise Deny("invalid_request", 400)
+    number = request.get("number")
+    if "number" in request and (type(number) is not int or not 0 < number < 2**31):
         raise Deny("invalid_request", 400)
     path = request.get("path")
     if path is not None:

@@ -44,6 +44,10 @@ class Signer:
         return (signing_input + b"." + _b64(signature)).decode()
 
 
+ISSUE_PAGE = 20  # A full page with bodies must stay under the response limit.
+ISSUE_BODY = 20000
+
+
 class Provider:
     """Fixed base URL, fixed paths. Redirects are refused by the HTTP helper."""
 
@@ -74,6 +78,10 @@ class Provider:
 
     def read(self, token, request, limit=None):
         suffix = f"/contents/{request['path']}" if "path" in request else ""
+        if request.get("operation") == "repo.list_issues":
+            suffix = f"/issues?state=open&per_page={ISSUE_PAGE}"
+        elif request.get("operation") == "repo.read_issue":
+            suffix = f"/issues/{request['number']}"
         return self._call("GET", self.repository_path(request["repository_id"]) + suffix, token, limit=limit)
 
     def write_probe(self, token, repository_id):
@@ -88,6 +96,21 @@ class Provider:
 def typed_result(request, body):
     """Return only declared fields. Provider responses can carry credential-bearing URLs."""
     try:
+        if request.get("operation") == "repo.list_issues":
+            if not isinstance(body, list):
+                raise Deny("provider_read_failed", 502)
+            # GitHub lists pull requests as issues. `truncated` says another page may exist.
+            return {"issues": [{"number": int(i["number"]), "title": str(i["title"])}
+                               for i in body if "pull_request" not in i],
+                    "truncated": len(body) >= ISSUE_PAGE}
+        if request.get("operation") == "repo.read_issue":
+            if "pull_request" in body:
+                raise Deny("not_an_issue", 404)  # A pull request needs its own grant, which does not exist.
+            if body["number"] != request["number"]:
+                raise Deny("provider_scope_mismatch", 502)
+            text = str(body["body"] or "")
+            return {"number": body["number"], "title": str(body["title"]), "state": str(body["state"]),
+                    "body": text[:ISSUE_BODY], "truncated": len(text) > ISSUE_BODY}
         if "path" not in request:
             if body["id"] != request["repository_id"]:
                 raise Deny("provider_scope_mismatch", 502)
