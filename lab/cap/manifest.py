@@ -11,12 +11,12 @@ from . import vault
 def load(path):
     """Names only. The file is repository content, so it grants nothing by itself."""
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8"))
+        document = json.loads(Path(path).read_text(encoding="utf-8-sig"))
         project, names = document["project"], document["secrets"]
     except (OSError, ValueError, KeyError, TypeError):
         raise SystemExit(f'cap: {path} is not {{"project": "...", "secrets": ["NAME"]}}') from None
     if not (vault.valid_project(project) and isinstance(names, list) and 0 < len(names) <= vault.MAX_NAMES
-            and all(vault.valid_name(n) for n in names) and len(set(names)) == len(names)):
+            and all(vault.valid_name(n) for n in names) and vault.distinct(names)):
         raise SystemExit(f"cap: {path} has an invalid project or variable name")
     return project, names
 

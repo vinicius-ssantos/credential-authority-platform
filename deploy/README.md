@@ -42,6 +42,18 @@ python deploy/cap.py secret set demo API_KEY
 
 `secret list demo` shows names; `secret delete demo API_KEY` removes one. No command shows a value.
 
+If the values are already in a `.env` file, store the names your manifest lists from it, without typing them:
+
+```bash
+python deploy/cap.py secret import --manifest cap.json --from ../my-project/.env
+```
+
+The file is only read, and other variables in it are ignored. Every line must be blank, a comment or a one-line
+`NAME=value`: values that span lines and `NAME: value` are not supported, and any such line, listed or not, refuses
+the file, as does a listed name that is missing, empty or has `$` outside single quotes. Nothing is then stored. Docker
+Compose gives the variables of the shell precedence over its `.env`, so a delivered value wins over a leftover line.
+A task lists at most 64 names.
+
 In your project, list the names it needs in `cap.json`. The file holds no value and may be committed:
 
 ```json

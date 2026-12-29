@@ -15,9 +15,10 @@ BAO = "https://bao:8200"
 WRITER_TOKEN = "/vol/operator/secret-writer-token"
 ADMIN_AUDIT = "/vol/admin/audit.jsonl"
 MAX_VALUE = 4096
-MAX_NAMES = 32
+MAX_NAMES = 64
+MAX_DELIVERY = 4 * 1024 * 1024  # Above the largest reply: every value at its limit, escaped in JSON.
 _PROJECT = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
-_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
 # Names that change which code a program runs. Delivering one would be more than handing over a secret.
 RESERVED = {"PATH", "PATHEXT", "HOME", "SHELL", "IFS", "ENV", "BASH_ENV", "COMSPEC", "SYSTEMROOT", "NODE_OPTIONS",
             "NODE_PATH", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PERL5OPT", "RUBYOPT", "JAVA_TOOL_OPTIONS"}
@@ -28,8 +29,14 @@ def valid_project(project):
 
 
 def valid_name(name):
-    return (isinstance(name, str) and bool(_NAME.fullmatch(name)) and name not in RESERVED
-            and not name.startswith(("LD_", "DYLD_", "GIT_")))
+    # Reserved names are compared without case: Windows treats "Path" as PATH.
+    return (isinstance(name, str) and bool(_NAME.fullmatch(name)) and name.upper() not in RESERVED
+            and not name.upper().startswith(("LD_", "DYLD_", "GIT_")))
+
+
+def distinct(names):
+    """No two of them are the same variable, on Windows included."""
+    return len({n.upper() for n in names}) == len(names)
 
 
 def valid_reference(reference):
@@ -78,11 +85,23 @@ def record(event):
 
 
 def manage(command, request):
-    """The owner's side, in a one-shot container: set, list or delete. It cannot read a value."""
+    """The owner's side, in a one-shot container: set, import, list or delete. It cannot read a value."""
     if not Path(WRITER_TOKEN).exists():
         raise SystemExit("vault: this instance has no secret store; it was created before this feature")
     token = Path(WRITER_TOKEN).read_text(encoding="utf-8").strip()
     project, name = request.get("project"), request.get("name")
+    if command == "import":
+        values = request.get("values")
+        if not (valid_project(project) and isinstance(values, dict) and 0 < len(values) <= MAX_NAMES
+                and all(valid_name(n) for n in values) and distinct(list(values))):
+            raise SystemExit("vault: invalid project or variable name")
+        # All are checked before the first is written.
+        too_big = [n for n, v in values.items() if not valid_value(v)]
+        if too_big:
+            raise SystemExit(f"vault: a value has 1 to {MAX_VALUE} bytes and no NUL: {', '.join(too_big)}")
+        for each, value in values.items():
+            write("set", token, project, each, value)
+        return print("ok")
     if not valid_project(project) or (command != "list" and not valid_name(name)):
         raise SystemExit("vault: invalid project or variable name")
     if command == "list":
@@ -92,16 +111,20 @@ def manage(command, request):
         return print(json.dumps(sorted(body.get("data", {}).get("keys", [])) if status == 200 else []))
     if command == "set" and not valid_value(request.get("value")):
         raise SystemExit(f"vault: a value has 1 to {MAX_VALUE} bytes and no NUL")
+    write(command, token, project, name, request.get("value"))
+    print("ok")
+
+
+def write(command, token, project, name, value=None):
     # Recorded before the change: a change nobody can account for is worse than a record of one that failed.
     record({"event": "secret_change", "admin": "owner", "action": command, "project": project, "name": name})
     if command == "set":
         status, _ = custody.call("POST", f"{BAO}/v1/kv/data/projects/{project}/{name}",
-                                 {"data": {"value": request["value"]}}, token)
+                                 {"data": {"value": value}}, token)
     else:
         status, _ = custody.call("DELETE", f"{BAO}/v1/kv/metadata/projects/{project}/{name}", token=token)
     if status not in (200, 204):
         raise SystemExit(f"vault: custody refused ({status}); is it unsealed?")
-    print("ok")
 
 
 if __name__ == "__main__":
