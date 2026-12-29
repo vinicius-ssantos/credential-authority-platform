@@ -39,12 +39,19 @@ if (Test-Path $share) {
 $text = "$(Get-Clipboard -Raw)".Trim()
 if (-not $text) { Write-Host "cap-up: copy the unseal share first; the clipboard is empty"; exit 2 }
 
+function Running-Runners {
+    $names = @(docker ps --filter status=running --format '{{.Names}}')
+    if ($LASTEXITCODE) { throw "cannot list the running containers" }
+    $names | Where-Object { $_ -match $RunnerPattern }
+}
+
 $paused = @()
+$late = @()
 $failed = $true
 $wrote = $false   # Only a share file this run created is removed.
 Push-Location $Project
 try {
-    foreach ($runner in @(docker ps --filter status=running --format '{{.Names}}' | Where-Object { $_ -match $RunnerPattern })) {
+    foreach ($runner in @(Running-Runners)) {
         docker pause $runner | Out-Null
         if ($LASTEXITCODE) { throw "cannot pause $runner" }
         $paused += $runner
@@ -64,19 +71,32 @@ try {
 }
 catch { Write-Host "cap-up: $_" }
 finally {
+    # Something else, an autoscaler for one, may have started a runner meanwhile. It cannot be prevented here.
+    if ($wrote) {
+        try { $late = @(Running-Runners) } catch { $late = @("unknown: $_") }
+    }
     py -B $cap --name $Name stop
     $stopped = $LASTEXITCODE -eq 0
     if ($wrote) { Remove-Item $share -Force -ErrorAction SilentlyContinue }
     $removed = -not ($wrote -and (Test-Path $share))
-    Set-Clipboard " "
+    $cleared = $true
+    try { Set-Clipboard " " -ErrorAction Stop } catch { $cleared = $false }
     # A runner can reach Docker, so it stays paused unless the instance is known to be stopped.
-    if ($stopped) { foreach ($runner in $paused) { docker unpause $runner | Out-Null } }
+    $stuck = @()
+    if ($stopped) {
+        foreach ($runner in $paused) {
+            docker unpause $runner | Out-Null
+            if ($LASTEXITCODE) { $stuck += $runner }
+        }
+    }
     Pop-Location
 }
-if (-not $removed) { Write-Host "cap-up: WARNING, the share is still on disk. Delete this file: $share" }
-if (-not $stopped) {
-    Write-Host "cap-up: WARNING, the instance may still be running. Stop it, then: docker unpause $paused"
-}
-if (-not ($stopped -and $removed)) { exit 1 }
-if ($failed) { exit 1 }
+$problems = @()
+if (-not $removed) { $problems += "the share is still on disk. Delete this file: $share" }
+if (-not $cleared) { $problems += "the clipboard was not cleared. Copy something else now" }
+if (-not $stopped) { $problems += "the instance may still be running. Stop it, then: docker unpause $paused" }
+if ($stuck) { $problems += "not resumed. Run: docker unpause $stuck" }
+if ($late) { $problems += "a runner was running while the instance was: $late. Check what it ran" }
+foreach ($problem in $problems) { Write-Host "cap-up: WARNING, $problem" }
+if ($failed -or $problems) { exit 1 }
 Write-Host "cap-up: done; instance stopped, share file removed, clipboard cleared, runners resumed"

@@ -64,6 +64,9 @@ try {
         "    subprocess.Popen([sys.executable, '-c', 'import sys,time;f=open(sys.argv[1]);time.sleep(20)',",
         "                      os.environ['HELD']], stdin=-3, stdout=-3, stderr=-3)",
         "    time.sleep(3)",
+        "if args[-1] == 'stop' and mode == 'resumed': subprocess.run(['docker', 'unpause', 'uptest-runner'])",
+        "if 'run' in args and mode == 'late':",
+        "    subprocess.run(['docker', 'run', '-d', '--name', 'uptest-runner-late', 'alpine:3.20', 'sleep', '60'])",
         "sys.exit(1 if args[-1] == 'stop' and mode == 'stuck' else 0)") -Encoding ascii
     function StandIn($mode, $dir, $project) {
         $env:STAND_IN = $mode; $env:HELD = "$root\share"
@@ -93,6 +96,10 @@ try {
     Start-Sleep 20
     Remove-Item "$root\share" -Force -ErrorAction SilentlyContinue
 
+    Check "cannot resume a runner: exit code" ((StandIn "resumed" $root "$root\project") -eq 1)
+    Check "runner started meanwhile: exit code" ((StandIn "late" $root "$root\project") -eq 1)
+    docker rm -f uptest-runner-late | Out-Null
+
     Check "stop fails: exit code" ((StandIn "stuck" $root "$root\project") -eq 1)
     Check "stop fails: runner stays paused" ((docker inspect -f '{{.State.Status}}' uptest-runner) -eq "paused")
     Check "stop fails: share file removed" (-not (Test-Path "$root\share"))
@@ -101,12 +108,12 @@ try {
 
     Start-Sleep 3
     $pauses = @(Receive-Job $watch | Where-Object { $_ -eq "pause" }).Count
-    Check "the runner was paused in each of the six runs" ($pauses -eq 6)
+    Check "the runner was paused in each of the eight runs" ($pauses -eq 8)
 }
 finally {
     Pop-Location
     if ($watch) { Stop-Job $watch; Remove-Job $watch }
-    docker rm -f uptest-runner capuptest-probe-1 2>$null | Out-Null
+    docker rm -f uptest-runner uptest-runner-late capuptest-probe-1 2>$null | Out-Null
     py -B $cap --name $name destroy --yes | Out-Null
     cmd /c rmdir "$root\code"
     if (-not (Test-Path "$root\code")) { Remove-Item -Recurse -Force $root }

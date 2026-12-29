@@ -22,3 +22,11 @@ The command SHALL refuse, changing nothing, a folder inside the CAP checkout or 
 #### Scenario: Refused before writing
 - **WHEN** the folder is inside the checkout or a share file already exists there
 - **THEN** nothing is written, paused or unsealed, and an existing file is left as it was
+
+### Requirement: A cleanup that did not happen is reported
+The command SHALL exit non-zero, naming what is left to do, when the share file, the clipboard, the instance or a
+paused runner could not be dealt with, or when a runner was running beside the instance.
+
+#### Scenario: Runner not resumed, or started meanwhile
+- **WHEN** a paused runner cannot be resumed, or a runner is running before the instance is stopped
+- **THEN** the command names it and exits non-zero

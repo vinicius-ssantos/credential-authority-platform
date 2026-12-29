@@ -6,4 +6,5 @@
 
 ## Risks
 - Pausing a busy runner delays or fails its job.
+- A runner started while the command runs can reach Docker. It is reported afterwards, not prevented.
 - A closed terminal window skips the cleanup; the next run or `stop` is then needed.
