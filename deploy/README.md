@@ -48,8 +48,9 @@ If the values are already in a `.env` file, store the names your manifest lists 
 python deploy/cap.py secret import --manifest cap.json --from ../my-project/.env
 ```
 
-The file is only read, and other variables in it are ignored. If one listed name is missing, empty or could be read
-differently by another program (`$` outside single quotes, or a value that spans lines), nothing is stored. Docker
+The file is only read, and other variables in it are ignored. Every line must be blank, a comment or a one-line
+`NAME=value`: values that span lines and `NAME: value` are not supported, and any such line, listed or not, refuses
+the file, as does a listed name that is missing, empty or has `$` outside single quotes. Nothing is then stored. Docker
 Compose gives the variables of the shell precedence over its `.env`, so a delivered value wins over a leftover line.
 A task lists at most 64 names.
 

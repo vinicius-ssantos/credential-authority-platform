@@ -305,9 +305,17 @@ class EnvImportTest(unittest.TestCase):
                 self.read(text, ["A"])
         self.assertEqual(self.read(b"A=#literal\nB=  'q' # c\n", ["A", "B"]), {"A": "#literal", "B": "q"})
 
-    def test_a_line_inside_another_value_is_not_an_assignment(self):
-        text = b"A=real\nKEY=\"-----\nA=not \\\" this\n-----\"\nC=x\x0cy\n"
-        self.assertEqual(self.read(text, ["A", "C"]), {"A": "real", "C": "x\x0cy"})
+    def test_any_line_that_is_not_a_plain_assignment_refuses_the_file(self):
+        """Readers disagree about these, and guessing would store a stale or invented value."""
+        from cap import dotenv
+
+        for rest in (b"B='x\nA=hidden\n'\n", b"B='let\\'s\nA=hidden\n'\n", b"B='a\\'\n", b"B=\"x\nA=hidden\n\"\n",
+                     b"B=\"x\" trailing\n", b"A: hidden\n", b"just words\n", b"export B\n", b"B=1\rA=hidden\n"):
+            with self.assertRaises(dotenv.Unreadable, msg=rest) as raised:
+                self.read(b"A=real\n" + rest, ["A"])
+            self.assertNotIn("hidden", str(raised.exception))
+        self.assertEqual(self.read(b"  # c: d\n\n A = real \nC=x\x0cy\nD=\"\\\"\"  # e\n", ["A", "C", "D"]),
+                         {"A": "real", "C": "x\x0cy", "D": '"'})
 
     def test_names_differ_in_more_than_case_and_reserved_ones_stay_refused(self):
         from cap import vault
