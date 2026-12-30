@@ -120,3 +120,18 @@ The first attempt stored nothing: docker needs sudo on this host and the caller'
 `vps-owner.sh` creates. The run that worked added it to `PATH` with the same code; the tool now adds it itself.
 
 NOT_TESTED: any service reading its `cap-*` Secret, and a backup of the instance after the migration.
+
+## Services repointed to CAP-written Secrets (2026-12-30)
+
+The owner integrated `personal-platform-infra` PRs 499 and 500 and applied both on the VPS.
+
+- `m8-metrics-probe` mounts `cap-m8-gateway-canary-secrets`; Prometheus kept receiving the gateway metrics.
+- `m8-gateway-canary` reads `cap-m8-gateway-canary-secrets` and `cap-m8-gateway-upstream-auth`. An authenticated
+  `github.search_issues` call through the public gateway, run by the owner, returned HTTP 200 with issue data from
+  GitHub. The same call also passed authentication before the change. A first attempt returned 502 while the new
+  pod was still starting.
+
+`m8-gateway-redis` stays on the original Secret: it has no persistence and a restart would drop OAuth state.
+
+NOT_TESTED: the repo-research upstream through the gateway, and OAuth login. The agent session's own gateway
+connector was refused during these checks; the cause is not established.
