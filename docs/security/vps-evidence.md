@@ -75,3 +75,8 @@ Later the same day the owner ran `deploy/vps-search-check.py` (`d2082f7`), pipin
 `vinicius-ssantos/personal-platform-infra` came back and ended in `PASS: the search worked`, so both delivered
 values work at the sidecar. The same script with a wrong key, run by the agent, got HTTP 401. It calls the sidecar
 directly, so the path through the gateway stays NOT_TESTED.
+
+The same day the owner ran `deploy/vps-owner.ps1 -Backup` (`177dd51`) and reported its output:
+`backed up and unlocked`, and the archive saved on their PC after the hash check. So the instance stopped, was
+backed up and unsealed again with the share kept by the owner. NOT_TESTED: restore from that archive, unseal
+after a reboot of the VPS.
