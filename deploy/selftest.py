@@ -290,6 +290,12 @@ def main():
             check("owner_grants_issues_and_the_agent_reads_them",
                   listed.returncode == 0 and "synthetic issue 1" in listed.stdout
                   and one.returncode == 0 and "synthetic body" in one.stdout, listed)
+            asked = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                "name": "read_issue", "arguments": {"task": issues, "repository_id": 1001, "number": 1}}}
+            done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "mcp.py"), "--name", name],
+                                  input=json.dumps(asked) + "\n", capture_output=True, text=True, timeout=300)
+            check("agent_reads_an_issue_over_mcp",
+                  '"isError": false' in done.stdout and "synthetic body" in done.stdout, done)
             done = read(issues)
             check("issue_task_reads_no_files", done.returncode == 1 and "operation_not_granted" in done.stdout, done)
             done = cap("grant", "--repository-id", "1001")
