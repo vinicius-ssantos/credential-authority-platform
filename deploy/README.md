@@ -58,6 +58,10 @@ An agent in the cloud also needs TLS and, for connectors that require it, OAuth 
 claude mcp add --transport http cap-actions http://127.0.0.1:8600/mcp --header "Authorization: Bearer TOKEN"
 ```
 
+For a Kubernetes service, the declared command can be `deploy/k8s_secret.py`: it stores the delivered values in a
+Secret kept for CAP, on kubectl's standard input, and restarts the deployment. The cluster then holds those values,
+like any Secret. Tried against a real k3s API for storing only; the restart of real pods is NOT_TESTED.
+
 ## Daily use
 
 - `start --share-file F` after a reboot: the key store always comes back sealed.
