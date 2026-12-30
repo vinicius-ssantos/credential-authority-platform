@@ -2,6 +2,7 @@
 # Owner only (docs/security/vps-real-secrets.md, stage B). Run by deploy/vps-owner.ps1; no agent runs this.
 #   setup   create the instance, ask for the two values, declare the one action
 #   unlock  after a reboot: unseal with the share the .ps1 just placed
+#   backup  stop, write backup.tar, start again with the share the .ps1 just placed
 #   reset   destroy the instance and its files
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); D=$HOME/cap-vps; N=${CAP_NAME:-vps}
@@ -40,7 +41,14 @@ unlock)
   [ -f "$D/share" ] || die "no share was sent"
   cap start --share-file "$D/share" >/dev/null; code=$?; rm -f "$D/share"
   [ $code = 0 ] && echo "DONE: unlocked" || die "did not unlock: is it the current share?" ;;
+backup)
+  [ -f "$D/share" ] || die "no share was sent"
+  trap 'rm -f "$D/share"' EXIT
+  rm -f "$D/backup.tar"
+  cap backup "$D/backup.tar" >/dev/null; made=$?
+  cap start --share-file "$D/share" >/dev/null || die "did not unlock again: run -Unlock with the current share"
+  [ $made = 0 ] && echo "DONE: backed up and unlocked" || die "the backup failed; CAP is unlocked again" ;;
 reset)
   [ -x "$PY" ] && cap destroy --yes; rm -rf "$D"; echo "DONE: removed" ;;
-*) die "setup, unlock or reset" ;;
+*) die "setup, unlock, backup or reset" ;;
 esac

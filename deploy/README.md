@@ -66,6 +66,7 @@ like any Secret. Tried with a toy service and synthetic values (`docs/security/v
 
 `deploy/vps-owner.ps1` (owner only, `docs/security/vps-real-secrets.md`) sends this checkout to the VPS, creates the
 instance, asks for the two values, declares the action and hands over the unseal share. `-Unlock` after a reboot,
+`-Backup` to bring a backup to the PC,
 `-Reset` to destroy it.
 
 ## Daily use
