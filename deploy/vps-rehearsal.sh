@@ -1,6 +1,8 @@
 #!/bin/bash
 # Stage A of docs/security/vps-real-secrets.md: synthetic values only, loopback only, removed at the end.
 set -u
+# The source is a `git archive` the owner's computer sent: the host needs no GitHub credential.
+SRC=$HOME/cap-src; COMMIT=${1:?usage: vps-rehearsal.sh COMMIT}
 D=$HOME/cap-rehearsal; N=rehearsal
 command -v ss >/dev/null || { echo "ABORT: ss is needed to check ports"; exit 1; }
 if [ -e "$D" ]; then echo "ABORT: $D already exists"; exit 1; fi
@@ -30,8 +32,8 @@ cleanup(){
   [ $FAILED = 0 ] && echo "RESULT PASS" || echo "RESULT FAIL"
 }
 trap cleanup EXIT
-git clone --quiet --depth 1 https://github.com/vinicius-ssantos/credential-authority-platform.git repo || { no clone; exit 1; }
-echo "commit $(git -C repo rev-parse HEAD)"
+mv "$SRC" repo || { no "no source in $SRC"; exit 1; }
+echo "commit $COMMIT"
 python3 -m venv venv >venv.log 2>&1 || { no "python venv: $(tail -1 venv.log)"; exit 1; }
 . venv/bin/activate
 pip install --quiet PyJWT==2.15.0 cryptography==50.0.1 >pip.log 2>&1 || { no "pip: $(tail -1 pip.log)"; exit 1; }
