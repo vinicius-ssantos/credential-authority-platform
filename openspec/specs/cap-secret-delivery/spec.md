@@ -24,3 +24,36 @@ CAP SHALL NOT print, log or audit a stored value, and SHALL NOT offer the owner 
 #### Scenario: A whole life of a secret
 - **WHEN** a value is stored, listed, delivered, backed up and restored
 - **THEN** it appears in no tool output, broker log or audit entry
+
+### Requirement: The shared VPS holds no real secret until a service is named
+CAP on the owner's VPS SHALL hold only synthetic values until a change the owner integrates names the service.
+
+#### Scenario: Rehearsal
+- **WHEN** CAP is rehearsed on the VPS
+- **THEN** it uses synthetic values, publishes no public port and changes nothing outside its own instance
+
+### Requirement: The cluster rehearsal stays in its own namespace
+A rehearsal in the VPS cluster SHALL create objects only in the `cap-rehearsal` namespace, with synthetic values,
+and SHALL delete that namespace at the end.
+
+#### Scenario: Failure
+- **WHEN** a step fails
+- **THEN** the namespace is still deleted
+
+### Requirement: Values reach the cluster without appearing in arguments
+The command SHALL pass values to the cluster on standard input only, and SHALL NOT take over another owner's Secret.
+
+#### Scenario: Delivery
+- **WHEN** the declared action runs with the values
+- **THEN** the named Secret holds them and the deployment is restarted
+
+### Requirement: Only declared actions run, and only status returns
+The executor SHALL run only a command the actions file declares, and SHALL return no program output and no value.
+
+#### Scenario: Declared action
+- **WHEN** a declared action is requested and its task permits delivery
+- **THEN** the command runs with the values and the reply is its status
+
+#### Scenario: Anything else
+- **WHEN** the name is not declared or delivery is refused
+- **THEN** nothing runs
