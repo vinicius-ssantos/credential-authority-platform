@@ -46,16 +46,41 @@ if any, is bounded per day and ends by 2027-01-31. The API key stays the current
 - prepare, in the repository where the sidecar is declared, the change that points those two variables at
   `cap-repo-research`. The owner integrates and deploys it.
 
-**An agent may not** open or ask for a value, the share, a backup, the identity or token file, any Kubernetes
+**An agent may not**, outside stage C, open or ask for a value, the share, a backup, the identity or token file, any Kubernetes
 Secret's data, or the sidecar's environment, and may not change any other workload.
 
-**Order:** the action creates `cap-repo-research` first; only then is the sidecar pointed at it. The current
+**Order (stage B):** the action creates `cap-repo-research` first; only then is the sidecar pointed at it. The current
 Secret `m8-runtime-research-canary` stays as it is until the owner removes it: pointing the sidecar back to it
 restores the service without CAP.
+
+## Stage C: copying the other services' Secrets into CAP (allowed)
+
+Owner decision, 2026-12-30: an agent runs the migration.
+
+**The Secrets:** the Opaque Secrets that a deployment, stateful set, daemon set or cron job of the VPS's k3s names,
+outside `kube-system`, `kube-public` and `kube-node-lease`, and not already `cap-*`. New services are covered.
+
+**An agent may** run, on the `vps` instance while the owner has it unlocked:
+
+- `deploy/migrate.py plan` and `deploy/migrate.py run`, from the unmodified code of `main`. It reads those
+  Secrets, stores their entries in CAP, grants their delivery, declares one action for each and writes the copy to
+  `cap-NAME` in the same namespace. This grant, made by an agent through this tool, is the one exception to
+  "no self-grants";
+- run those actions again through the door;
+- prepare, in the repository where a service is declared, the change that points it at `cap-NAME`. The owner
+  integrates and deploys it.
+
+**An agent may not** show, print, copy or keep a value by any other means, run a changed copy of the tool, grant
+anything else, change or delete an original Secret, or restart or repoint a workload itself.
+
+**After a run** the owner makes a backup (`vps-owner.ps1 -Backup`). The originals stay until the owner removes
+them: pointing a service back restores it without CAP.
 
 ## Risks the owner accepts
 
 - The VPS is shared. Anything there with root or Docker access can read every value CAP delivers or holds open.
+- In stage C a program the agent starts holds every one of those values in memory, and the agent could have changed
+  it. Nothing but this rule prevents that.
 - **The agent keeps its administrative access** (owner decision). Agents are kept from the values by this rule,
   not by CAP: the claim is that an agent does not look, not that it cannot.
 - A value an agent did read would enter its conversation, outside the owner's machines. Then change that value.

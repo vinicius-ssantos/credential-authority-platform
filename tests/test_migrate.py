@@ -1,0 +1,70 @@
+import base64
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy"))
+import migrate  # noqa: E402
+
+VALUE = "synthetic-value-77\n"
+DATA = {"users.acl": base64.b64encode(VALUE.encode()).decode()}
+SECRET = {"type": "Opaque", "data": DATA}
+
+
+class MigrateTest(unittest.TestCase):
+    def build(self, directory, copy=SECRET, status="done", source=SECRET):
+        (Path(directory) / "actions.json").write_text(json.dumps({"identity": "i", "server": "h:1", "actions": {}}))
+        self.calls = []
+
+        def run(command, input=None, **kwargs):
+            self.calls.append((command, input))
+            if "get" in command:
+                out = json.dumps(copy if "cap-s" in command else source)
+            else:
+                out = "task-1\n"
+            return SimpleNamespace(returncode=0, stdout=out)
+
+        return migrate.Migration(directory, "vps", "kubectl", run, lambda *a: {"status": status})
+
+    def test_value_travels_on_standard_input_and_the_action_is_declared(self):
+        with tempfile.TemporaryDirectory() as directory:
+            migration = self.build(directory)
+            self.assertEqual(migration.migrate("n", "s"), 1)
+            self.assertNotIn(VALUE.strip(), json.dumps([c for c, _ in self.calls]))
+            self.assertIn({"users_acl": VALUE}, [json.loads(i) for _, i in self.calls if i])
+            command = migration.actions()["actions"]["n-s"]["command"]
+            self.assertIn("users_acl=users.acl", command)
+            self.assertNotIn("--deployment", command)
+            with self.assertRaisesRegex(migrate.Skip, "already"):
+                migration.migrate("n", "s")
+
+    def test_a_different_copy_revokes_the_grant_and_declares_nothing(self):
+        for trouble in ({"copy": {"data": {}}}, {"status": "failed"}):
+            with tempfile.TemporaryDirectory() as directory:
+                migration = self.build(directory, **trouble)
+                with self.assertRaises(migrate.Skip):
+                    migration.migrate("n", "s")
+                self.assertEqual(self.calls[-1][0][-2:], ["revoke", "task-1"])
+                self.assertEqual(migration.actions()["actions"], {})
+
+    def test_what_cannot_be_stored_is_left_alone(self):
+        for source in ({"type": "kubernetes.io/tls", "data": DATA},
+                       {"type": "Opaque", "data": {"a": base64.b64encode(b"\xff").decode()}}):
+            with tempfile.TemporaryDirectory() as directory:
+                with self.assertRaises(migrate.Skip):
+                    self.build(directory, source=source).migrate("n", "s")
+                self.assertEqual(len(self.calls), 1)
+
+    def test_only_what_workloads_name_outside_system_namespaces(self):
+        def workload(namespace, name):
+            return {"metadata": {"namespace": namespace}, "spec": {"template": {"spec": {
+                "volumes": [{"secret": {"secretName": name}}], "containers": []}}}}
+        found = migrate.referenced({"items": [workload("a", "x"), workload("kube-system", "y"), workload("a", "cap-x")]})
+        self.assertEqual(found, [("a", "x")])
+
+
+if __name__ == "__main__":
+    unittest.main()
