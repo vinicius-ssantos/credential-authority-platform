@@ -148,6 +148,8 @@ def main(argv=None):
     parser.add_argument("command", choices=("plan", "run"))
     parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET, or all")
     args = parser.parse_args(argv)
+    # vps-owner.sh leaves a docker stand-in here where docker needs sudo.
+    os.environ["PATH"] = str(Path(args.state) / "bin") + os.pathsep + os.environ.get("PATH", "")
     migration = Migration(args.state, args.name, args.kubectl)
     found = migration.plan()
     if args.command == "plan":
