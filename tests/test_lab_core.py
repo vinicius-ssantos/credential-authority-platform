@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 from cap.audit import AuditLog  # noqa: E402
 from cap.common import Deny  # noqa: E402
 from cap.issuer import Provider, typed_result  # noqa: E402
-from cap.policy import CATALOG, apply_change, authorize, parse_request, valid_task, validate  # noqa: E402
+from cap.policy import CATALOG, apply_change, authorize, parse_request, used, valid_task, validate  # noqa: E402
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
@@ -188,6 +188,39 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(calls, [("GET", "/repos/o/r"), ("GET", "/repos/o/r/contents/README.md"),
                                  ("GET", "/repos/o/r/issues?state=open&per_page=20"),
                                  ("GET", "/repos/o/r/issues/7")])
+
+
+class StandingDelegationTest(unittest.TestCase):
+    BINDING = {"subject": "a", "project": "p", "environment": "lab"}
+    TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab", "operations": ["repo.read_metadata"],
+            "repository_ids": [1], "expires_at": 10**6, "max_operations": 0, "per_day": 2, "revoked": False}
+    REQUEST = {"operation": "repo.read_metadata", "repository_id": 1}
+
+    def test_the_budget_is_the_last_days(self):
+        document = {"version": 1, "tasks": [self.TASK]}
+        entries = [{"event": "accepted", "task": "t", "ts": ts} for ts in (10, 100_000, 100_001)]
+        self.assertEqual(used(document, "t", entries, 100_002), 2)
+        self.assertEqual(used(document, "t", entries, 186_401), 0)
+        authorize(document, self.BINDING, "t", self.REQUEST, 1, 100_002)
+        with self.assertRaises(Deny):
+            authorize(document, self.BINDING, "t", self.REQUEST, 2, 100_002)
+        total = {"version": 1, "tasks": [{k: v for k, v in self.TASK.items() if k != "per_day"}]}
+        self.assertEqual(used(total, "t", entries, 186_401), 3)
+
+    def test_only_a_daily_budget_allows_more_than_a_day(self):
+        def grant(task, seconds):
+            task = {k: v for k, v in task.items() if k != "revoked"}
+            change = {"expected_version": 1, "action": "grant_task", "task": dict(task, expires_at=seconds)}
+            bindings = [{"enabled": True, "subject": "a", "project": "p", "environment": "lab"}]
+            return apply_change({"version": 1, "tasks": []}, change, bindings, 0)
+
+        plain = dict({k: v for k, v in self.TASK.items() if k != "per_day"}, max_operations=5)
+        grant(self.TASK, 90 * 86400)
+        for task, seconds in ((self.TASK, 90 * 86400 + 1), (plain, 86401)):
+            with self.assertRaises(Deny):
+                grant(task, seconds)
+        for bad in (dict(self.TASK, per_day=0), dict(self.TASK, per_day=True), dict(self.TASK, max_operations=1)):
+            self.assertFalse(valid_task(bad), bad)
 
 
 class DatabaseTaskTest(unittest.TestCase):

@@ -105,7 +105,7 @@ class Broker:
                 policy.parse_request(request)
                 permissions = policy.authorize(
                     rules, binding, claims.get("task"), request,
-                    self.state.used(claims.get("task")), time.time())
+                    policy.used(rules, claims.get("task"), self.state.audit.entries(), time.time()), time.time())
                 self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
                                    "operation": request["operation"], "repository_id": request.get("repository_id"),

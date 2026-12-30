@@ -1,0 +1,1 @@
+# Declared actions on the service's host\n\n## Why\nFirst piece of `design-autonomous-agent-access`: an agent should ask for an action, not receive values.\n\n## What Changes\n- `deploy/executor.py`: runs an owner-declared command with its secrets and returns only the status.\n\n## Impact\nSynthetic only. No rule, permission or deployment changes. No agent can call it yet.\n

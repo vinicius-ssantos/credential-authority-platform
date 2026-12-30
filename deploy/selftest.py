@@ -60,6 +60,32 @@ def operator_page(name, check, read):
         page.server_close()
 
 
+def executor_on_another_machine(live, bundle, task, names, check, printed):
+    """The executor, with a declared program that succeeds only if it received every value."""
+    program = f"import os,sys; print(os.environ); sys.exit(0 if all(n in os.environ for n in {names!r}) else 3)"
+    action = {"task": task, "manifest": "cap.json", "directory": ".", "command": ["python", "-c", program]}
+    files = {"identity.json": bundle, "cap.json": {"project": "demo", "secrets": names},
+             "actions.json": {"identity": "identity.json", "server": "relay:8080", "actions": {"web": action}}}
+    # Sent on standard input, not mounted: where Docker runs elsewhere (the CI runner) the checkout is not there.
+    start = ("import json,os,pathlib,subprocess,sys\n"
+             "spec = json.load(sys.stdin)\n"
+             "script = pathlib.Path('/tmp/src/deploy/executor.py')\n"
+             "script.parent.mkdir(parents=True)\n"
+             "script.write_text(spec['executor'])\n"
+             "for name, body in spec['files'].items():\n"
+             "    pathlib.Path('/tmp', name).write_text(json.dumps(body))\n"
+             "sys.exit(subprocess.call([sys.executable, '-B', str(script), '--config', '/tmp/actions.json', "
+             "'run', 'web'], env=dict(os.environ, PYTHONPATH='/app')))\n")
+    spec = {"executor": (ROOT / "deploy" / "executor.py").read_text(encoding="utf-8"), "files": files}
+    done = subprocess.run(["docker", "run", "--rm", "--interactive", "--log-driver", "none", "--network",
+                           f"{live}-front", f"{live}:local", "python", "-c", start],
+                          input=json.dumps(spec), capture_output=True, text=True, timeout=120)
+    printed.append(done)
+    check("executor_runs_a_declared_action_and_returns_only_the_status",
+          done.returncode == 0 and done.stdout.strip() == '{"action": "web", "status": "done"}' and not done.stderr,
+          done)
+
+
 def remote_client(name, directory, values, manifest, check, cap, printed):
     """Another machine is a container with no volume of the instance, reaching it only through the relay."""
     live = f"cap-live-{name}"
@@ -108,6 +134,15 @@ def remote_client(name, directory, values, manifest, check, cap, printed):
                                                      capture_output=True, text=True, check=True).stdout)
     check("a_certificate_without_its_signing_key_is_refused",
           elsewhere(task, forged).get("refused") == "bad_signature")
+    executor_on_another_machine(live, bundle, task, sorted(values), check, printed)
+    standing = cap("grant", "--secrets-from", str(manifest), "--remote", "--days", "30", "--per-day", "2")
+    standing = standing.stdout.strip()
+    first, second, third = (elsewhere(standing) for _ in range(3))
+    check("a_standing_delegation_is_bounded_per_day",
+          "digests" in first and "digests" in second and third.get("refused") == "budget_exhausted", third)
+    done = cap("grant", "--secrets-from", str(manifest), "--days", "91", "--per-day", "2")
+    check("a_delegation_longer_than_90_days_is_refused", done.returncode != 0 and "invalid_change" in done.stderr,
+          done)
     cap("revoke", task)
     check("revoked_remote_task_receives_nothing", elsewhere(task).get("refused") == "task_revoked")
     done = cap("remote", "close")

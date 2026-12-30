@@ -26,6 +26,9 @@ To read issues instead of files, grant with `--issues`, then read with `--issues
 On the pilot, the App needs
 **Issues: Read-only** first.
 
+On Windows, `deploy/pilot-session.ps1 -RepositoryId ID`, run by the owner with the share in the clipboard, unlocks
+the pilot, grants an issue task, puts the request for the agent in the clipboard and locks it again on Enter.
+
 `python deploy/mcp.py` serves those reads to an agent as MCP tools over stdio (`--name` picks the instance,
 `pilot` by default). The owner still unlocks and grants; no tool does either. For Claude Code, on the machine
 that holds the instance:
@@ -33,6 +36,19 @@ that holds the instance:
 ```bash
 claude mcp add cap -- python /path/to/checkout/deploy/mcp.py
 ```
+
+### Standing delegation (synthetic values only)
+
+`grant ... --days N --per-day M` lasts up to 90 days and allows M requests in any 24 hours, until `revoke`. It
+follows the machine's clock. The pilot refuses it, and the instance with real secrets must not use it: its
+document asks for the shortest useful time.
+
+### Declared actions on the service's host (synthetic values only)
+
+`deploy/executor.py --config FILE run NAME` runs one command the owner declared, with the secrets its task
+delivers, and prints only `done`, `failed` or `refused`. See the file's own description for the format. It uses
+the remote client's identity, so whoever administers that host can read what it receives. Nothing calls it yet:
+there is no front door for an agent and no standing delegation.
 
 ## Daily use
 

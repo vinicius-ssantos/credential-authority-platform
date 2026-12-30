@@ -43,7 +43,7 @@ async function refresh() {
   const now = Date.now() / 1000;
   const status = (t) => t.revoked ? "revoked" : t.expires_at <= now ? "expired" : "active";
   const describe = (t) => `${t.id}: ${status(t)}, ${[...t.repository_ids.map(named), ...(t.secrets || [])].join(", ")}, ` +
-    `${t.operations.join(" and ")}, ${t.used} of ${t.max_operations} requests, until ${when(t.expires_at)}`;
+    `${t.operations.join(" and ")}, ${t.per_day ? `up to ${t.per_day} requests a day` : `${t.used} of ${t.max_operations} requests`}, until ${when(t.expires_at)}`;
   items($("tasks"), state.tasks.map(describe), "No task yet: nothing is allowed.");
   items($("revoked"), state.tasks.filter((t) => t.revoked).map(describe), "None.");
   items($("denials"), state.events.filter((e) => e.event === "denied").reverse()

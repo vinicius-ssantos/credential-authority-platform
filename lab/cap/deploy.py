@@ -177,7 +177,7 @@ def simulate(question):
         if "agent" in json.loads(Path("/vol/control/containment.json").read_text())["disabled_principals"]:
             raise Deny("principal_contained")
         request = policy.parse_request(question["request"])
-        used = used_by_task(AuditLog("/vol/audit/audit.jsonl").entries()).get(question["task"], 0)
+        used = policy.used(load_policy(), question["task"], AuditLog("/vol/audit/audit.jsonl").entries(), time.time())
         policy.authorize(load_policy(), bindings[0], question["task"], request, used, time.time())
         print(json.dumps({"decision": "allow"}))
     except Deny as denial:
