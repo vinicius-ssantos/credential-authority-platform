@@ -135,3 +135,15 @@ The owner integrated `personal-platform-infra` PRs 499 and 500 and applied both 
 
 NOT_TESTED: the repo-research upstream through the gateway, and OAuth login. The agent session's own gateway
 connector was refused during these checks; the cause is not established.
+
+The same day, after `personal-platform-infra` PR 501, the owner ran the repoint script on the VPS. `github-unified-mcp`,
+`platform-named-tunnel`, `ke-context` (database), the `ao-*` workers, `platform-postgres` and `platform-redis` now
+reference the `cap-*` Secrets. All pods were ready with no restarts, and their logs showed no authentication failure
+in the minutes after the change. The owner's authenticated `github.search_issues` call through the gateway returned
+HTTP 200 with GitHub data.
+
+Still on the original Secrets, on purpose: `ke-grants` and `ao-grant` (other scripts rewrite them) and
+`m8-gateway-redis`. Provisioning and rotation scripts still write the original names, so a value changed through
+them does not reach the CAP copy. The original Secrets were not deleted.
+
+NOT_TESTED: the job each repointed service does beyond starting, except the gateway call above.
