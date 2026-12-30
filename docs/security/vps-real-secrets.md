@@ -28,17 +28,30 @@ An agent may also prove `deploy/k8s_secret.py` on the VPS's k3s, with synthetic 
 - check first that the namespace does not exist and that the host is healthy; delete the namespace at the end, also
   on failure, and record what was and was not tested.
 
-## Stage B: real secrets (not allowed yet)
+## Stage B: real secrets of one service (allowed)
 
-No real secret goes to the VPS under this document. A later change, integrated by the owner, names the first
-service and its secret names. The conditions it starts from:
+**The service:** `repo-research-sidecar` (namespace `mcp`). **The secret names, and no others:**
+`REPO_RESEARCH_GITHUB_TOKEN` and `REPO_RESEARCH_SIDECAR_API_KEY`.
 
-- the owner alone runs `init`, `start`, `secret`, `grant`, `backup` and `restore`, types the values, keeps the
-  unseal share and unseals after each restart;
-- an agent asks only for actions the owner declared, and neither opens nor asks for a value, the share, a
-  backup, an identity file or a service's environment;
-- stage A has passed, including which containers on that host can reach Docker or the host's files;
-- the service is one of low criticality, and there is a way to bring it back without CAP.
+**The owner alone** runs `init`, `start`, `secret`, `grant`, `revoke`, `backup` and `restore` on one instance
+named `vps`, types the two values, keeps the unseal share and unseals after each restart. A standing delegation,
+if any, is bounded per day and ends by 2027-01-31. The API key stays the current one: it is not rotated here.
+
+**An agent may:**
+
+- copy this repository's code to the VPS, and write the actions file, the manifest and scripts the owner runs;
+- start the door on loopback, and run or ask only for the declared action: apply the two values to a Secret named
+  `cap-repo-research` in `mcp` with `deploy/k8s_secret.py` and restart that one deployment;
+- read the sidecar's deployment configuration and pod status and logs, to prepare and check the change;
+- prepare, in the repository where the sidecar is declared, the change that points those two variables at
+  `cap-repo-research`. The owner integrates and deploys it.
+
+**An agent may not** open or ask for a value, the share, a backup, the identity or token file, any Kubernetes
+Secret's data, or the sidecar's environment, and may not change any other workload.
+
+**Order:** the action creates `cap-repo-research` first; only then is the sidecar pointed at it. The current
+Secret `m8-runtime-research-canary` stays as it is until the owner removes it: pointing the sidecar back to it
+restores the service without CAP.
 
 ## Risks the owner accepts
 
