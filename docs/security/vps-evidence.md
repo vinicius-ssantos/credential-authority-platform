@@ -54,3 +54,18 @@ restart. Not tested: unseal after a reboot, restore on the VPS, a real service.
 One replica, `Recreate` strategy (a restart is a short outage), with readiness and liveness probes. Its two
 secret variables come from `m8-runtime-research-canary`. It was last applied with `kubectl` by hand (client-side
 apply), so the change that points it at `cap-repo-research` belongs in the manifest it is applied from.
+
+## Stage B: the first real service
+
+2026-12-30, code `7308f2e` on the VPS. The owner ran `deploy/vps-owner.ps1`. The paste of the second value arrived
+empty, so the owner set both values by piping them from the Secret `m8-runtime-research-canary` into
+`cap secret set` on the VPS. The owner reports saving the unseal share; `~/cap-vps/share` was then absent.
+
+The agent ran the declared action `repo-research` with `deploy/executor.py` (not through the door): status `done`,
+`cap-repo-research` existed, the sidecar rolled out. The manifest change was integrated by the owner
+(`personal-platform-infra` PR 498) and the owner switched the deployment with `kubectl set env`. The agent then read
+both secret variables referring to `cap-repo-research`, the pod ready with no restart and a clean startup log.
+
+NOT_TESTED: a repository search through the gateway with these values (the agent's gateway sign-in was refused);
+unseal after a reboot; backup and restore of the instance `vps`; the door as a running service on the VPS.
+`m8-runtime-research-canary` is still there as the way back.
