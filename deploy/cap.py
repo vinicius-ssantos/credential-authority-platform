@@ -373,6 +373,8 @@ def main(argv=None):
         sub.add_argument("project")
         if action != "list":
             sub.add_argument("variable")
+    sub = secret.add_parser("import-json", help="store {NAME: value} read from standard input")
+    sub.add_argument("project")
     sub = secret.add_parser("import", help="store the names a manifest lists, reading them from a .env file")
     sub.add_argument("--manifest", default="cap.json")
     sub.add_argument("--from", dest="source", required=True, help="the file is read, never changed")
@@ -422,6 +424,15 @@ def main(argv=None):
             raise SystemExit(f"cap: {problem}; nothing was stored") from None
         instance.secret("import", project, values=values)
         print(f"stored {len(names)} in {project}: " + " ".join(names))
+    elif args.command == "secret" and args.action == "import-json":
+        try:
+            values = json.load(sys.stdin)
+            if not (isinstance(values, dict) and values and all(vault.valid_value(v) for v in values.values())):
+                raise ValueError
+        except ValueError:  # Its message could quote the input.
+            raise SystemExit("cap: give {NAME: value} on standard input; nothing was stored") from None
+        instance.secret("import", args.project, values=values)
+        print(f"stored {len(values)} in {args.project}: " + " ".join(values))
     elif args.command == "secret":
         value = None
         if args.action == "set":  # Never an argument: it would stay in the shell history and process list.

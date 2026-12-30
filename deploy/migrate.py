@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Copy the Secrets of the services in this k3s into CAP, without showing a value.
+
+    migrate.py plan                          the Secrets the workloads use, names only
+    migrate.py run NAMESPACE/SECRET [...]    or: run all
+
+Runs on the cluster's host (docs/security/vps-real-secrets.md, stage C). For each Secret it stores the entries in
+CAP, grants their delivery, declares an action that writes them to a Secret named cap-SECRET, runs it and checks
+that the copy is identical. The original Secret is never changed and no workload is restarted or repointed.
+Values stay in this process and the ones it starts; nothing they print is shown.
+"""
+import argparse
+import base64
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import executor  # noqa: E402  (puts lab/ on the path)
+from cap import vault  # noqa: E402
+
+ENDS = "2027-01-31"  # The authorization. A grant never outlives it.
+PER_DAY = 10
+EXCLUDED_NAMESPACES = {"kube-system", "kube-public", "kube-node-lease"}
+
+
+def referenced(workloads):
+    """(namespace, secret) pairs that a workload names, from the cluster's own objects."""
+    found = set()
+    for item in workloads["items"]:
+        spec = item["spec"]
+        pod = (spec.get("jobTemplate", {}).get("spec", spec)).get("template", {}).get("spec", {})
+        names = [v["secret"]["secretName"] for v in pod.get("volumes", []) if "secret" in v]
+        for container in pod.get("containers", []) + pod.get("initContainers", []):
+            names += [e["valueFrom"]["secretKeyRef"]["name"] for e in container.get("env", [])
+                      if "secretKeyRef" in e.get("valueFrom", {})]
+            names += [f["secretRef"]["name"] for f in container.get("envFrom", []) if "secretRef" in f]
+        namespace = item["metadata"]["namespace"]
+        if namespace not in EXCLUDED_NAMESPACES:
+            found.update((namespace, name) for name in names if not name.startswith("cap-"))
+    return sorted(found)
+
+
+def variables(entries):
+    """{CAP name: Secret entry}. A file name such as users.acl is not a variable name."""
+    mapping = {}
+    for entry in sorted(entries):
+        name = re.sub(r"[^A-Za-z0-9_]", "_", entry)
+        if not vault.valid_name(name):
+            name = "K_" + name
+        if not vault.valid_name(name) or name.upper() in {n.upper() for n in mapping}:
+            raise Skip(f"no distinct variable name for {entry}")
+        mapping[name] = entry
+    return mapping
+
+
+class Skip(Exception):
+    """Why this Secret was not migrated. Never holds a value."""
+
+
+class Migration:
+    def __init__(self, state, instance, kubectl, run=subprocess.run, perform=executor.perform):
+        self.state, self.run, self.perform = Path(state), run, perform
+        self.kubectl = kubectl
+        self.cap = [sys.executable, "-B", str(HERE / "cap.py"), "--name", instance]
+
+    def call(self, command, stdin=None, step=""):
+        done = self.run(command, input=stdin, text=True, capture_output=True, check=False)
+        if done.returncode != 0:
+            raise Skip(f"{step} failed")  # Its output could carry a value.
+        return done.stdout
+
+    def get(self, *what):
+        return json.loads(self.call(shlex.split(self.kubectl) + ["get", *what, "-o", "json"], step="kubectl get"))
+
+    def plan(self):
+        return referenced(self.get("deployments,statefulsets,daemonsets,cronjobs", "--all-namespaces"))
+
+    def actions(self):
+        return json.loads((self.state / "actions.json").read_text(encoding="utf-8"))
+
+    def save(self, config):
+        temporary = self.state / "actions.json.new"
+        with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as stream:
+            json.dump(config, stream)
+        os.replace(temporary, self.state / "actions.json")
+
+    def days(self):
+        import datetime
+        return min((datetime.date.fromisoformat(ENDS) - datetime.date.today()).days, 90)
+
+    def migrate(self, namespace, secret):
+        action = f"{namespace}-{secret}"
+        if not (vault.valid_project(action) and executor.NAME.fullmatch(action)):
+            raise Skip("its name is too long or not usable as a project")
+        config = self.actions()
+        if action in config["actions"]:
+            raise Skip("already migrated")
+        if self.days() < 1:
+            raise Skip("the authorization ended")
+        source = self.get("secret", secret, "--namespace", namespace)
+        if source.get("type") != "Opaque" or not source.get("data"):
+            raise Skip("not an Opaque Secret with entries")
+        mapping = variables(source["data"])
+        if len(mapping) > vault.MAX_NAMES:
+            raise Skip("too many entries")
+        values = {}
+        for name, entry in mapping.items():
+            try:
+                values[name] = base64.b64decode(source["data"][entry], validate=True).decode("utf-8")
+            except ValueError:
+                raise Skip(f"{entry} is not text") from None
+            if not vault.valid_value(values[name]):
+                raise Skip(f"{entry} is empty, has a NUL or is over {vault.MAX_VALUE} bytes")
+        self.call(self.cap + ["secret", "import-json", action], json.dumps(values), "storing in CAP")
+        manifest = self.state / f"{action}.json"
+        manifest.write_text(json.dumps({"project": action, "secrets": list(mapping)}), encoding="utf-8")
+        task = self.call(self.cap + ["grant", "--secrets-from", str(manifest), "--remote", "--days", str(self.days()),
+                                     "--per-day", str(PER_DAY)], step="granting").strip()
+        keys = [part for name, entry in mapping.items() for part in ("--key", f"{name}={entry}")]
+        config["actions"][action] = {
+            "task": task, "manifest": manifest.name, "directory": ".",
+            "command": [sys.executable, "-B", str(HERE / "k8s_secret.py"), "--namespace", namespace, "--secret",
+                        f"cap-{secret}", "--kubectl", self.kubectl, *keys]}
+        try:
+            if self.perform(self.state, config, action)["status"] != "done":
+                raise Skip("the action did not apply the copy")
+            copy = self.get("secret", f"cap-{secret}", "--namespace", namespace)
+            if copy.get("data") != source["data"]:
+                raise Skip("the copy differs from the original")
+        except BaseException:
+            self.call(self.cap + ["revoke", task], step="revoking the unused grant")
+            raise
+        self.save(config)
+        return len(mapping)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--state", default=str(Path.home() / "cap-vps"))
+    parser.add_argument("--name", default="vps")
+    parser.add_argument("--kubectl", default="sudo -n k3s kubectl")
+    parser.add_argument("command", choices=("plan", "run"))
+    parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET, or all")
+    args = parser.parse_args(argv)
+    migration = Migration(args.state, args.name, args.kubectl)
+    found = migration.plan()
+    if args.command == "plan":
+        done = migration.actions()["actions"]
+        for namespace, secret in found:
+            print(f"{namespace}/{secret}" + ("  migrated" if f"{namespace}-{secret}" in done else ""))
+        return 0
+    wanted = found if args.targets == ["all"] else [tuple(t.partition("/")[::2]) for t in args.targets]
+    unknown = [f"{n}/{s}" for n, s in wanted if (n, s) not in found]
+    if unknown or not wanted:
+        raise SystemExit("cap: name Secrets that a workload uses (see plan), or all: " + " ".join(unknown))
+    failed = 0
+    for namespace, secret in wanted:
+        try:
+            print(f"{namespace}/{secret}: migrated, {migration.migrate(namespace, secret)} entries, copy identical")
+        except Skip as why:
+            print(f"{namespace}/{secret}: NOT migrated: {why}")
+            failed += str(why) != "already migrated"
+        except Exception as problem:  # The type only: a message could quote a value.
+            print(f"{namespace}/{secret}: NOT migrated: {type(problem).__name__}")
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
