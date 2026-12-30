@@ -69,3 +69,9 @@ both secret variables referring to `cap-repo-research`, the pod ready with no re
 NOT_TESTED: a repository search through the gateway with these values (the agent's gateway sign-in was refused);
 unseal after a reboot; backup and restore of the instance `vps`; the door as a running service on the VPS.
 `m8-runtime-research-canary` is still there as the way back.
+
+Later the same day the owner ran `deploy/vps-search-check.py` (`d2082f7`), piping the API key from
+`cap-repo-research` on the VPS, and reported its output: a `repository_overview` of
+`vinicius-ssantos/personal-platform-infra` came back and ended in `PASS: the search worked`, so both delivered
+values work at the sidecar. The same script with a wrong key, run by the agent, got HTTP 401. It calls the sidecar
+directly, so the path through the gateway stays NOT_TESTED.
