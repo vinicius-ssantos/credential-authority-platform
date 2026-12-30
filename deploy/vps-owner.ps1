@@ -25,7 +25,7 @@ if ($Unlock) {
 } else {
     # Send this checkout's committed code. The VPS needs no GitHub credential.
     $repo = Split-Path $PSScriptRoot -Parent
-    $tar = Join-Path ([IO.Path]::GetTempPath()) "cap-app.tar"
+    $tar = Join-Path ([IO.Path]::GetTempPath()) "cap-app-$PID.tar"
     git -C $repo -c core.autocrlf=false archive --format=tar -o $tar HEAD
     if ($LASTEXITCODE -ne 0) { Stop-Here "Could not pack the code." }
     $sshLine = "$Ssh -i `"$Key`" -o IdentitiesOnly=yes -o ConnectTimeout=10 $Server"
