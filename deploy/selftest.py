@@ -66,14 +66,20 @@ def executor_on_another_machine(live, bundle, task, names, check, printed):
     action = {"task": task, "manifest": "cap.json", "directory": ".", "command": ["python", "-c", program]}
     files = {"identity.json": bundle, "cap.json": {"project": "demo", "secrets": names},
              "actions.json": {"identity": "identity.json", "server": "relay:8080", "actions": {"web": action}}}
-    start = ("import json,pathlib,subprocess,sys\n"
-             "for name, body in json.load(sys.stdin).items():\n"
+    # Sent on standard input, not mounted: where Docker runs elsewhere (the CI runner) the checkout is not there.
+    start = ("import json,os,pathlib,subprocess,sys\n"
+             "spec = json.load(sys.stdin)\n"
+             "script = pathlib.Path('/tmp/src/deploy/executor.py')\n"
+             "script.parent.mkdir(parents=True)\n"
+             "script.write_text(spec['executor'])\n"
+             "for name, body in spec['files'].items():\n"
              "    pathlib.Path('/tmp', name).write_text(json.dumps(body))\n"
-             "sys.exit(subprocess.call([sys.executable, '-B', '/src/deploy/executor.py', '--config', "
-             "'/tmp/actions.json', 'run', 'web']))\n")
+             "sys.exit(subprocess.call([sys.executable, '-B', str(script), '--config', '/tmp/actions.json', "
+             "'run', 'web'], env=dict(os.environ, PYTHONPATH='/app')))\n")
+    spec = {"executor": (ROOT / "deploy" / "executor.py").read_text(encoding="utf-8"), "files": files}
     done = subprocess.run(["docker", "run", "--rm", "--interactive", "--log-driver", "none", "--network",
-                           f"{live}-front", "--volume", f"{ROOT}:/src:ro", f"{live}:local", "python", "-c", start],
-                          input=json.dumps(files), capture_output=True, text=True, timeout=120)
+                           f"{live}-front", f"{live}:local", "python", "-c", start],
+                          input=json.dumps(spec), capture_output=True, text=True, timeout=120)
     printed.append(done)
     check("executor_runs_a_declared_action_and_returns_only_the_status",
           done.returncode == 0 and done.stdout.strip() == '{"action": "web", "status": "done"}' and not done.stderr,
