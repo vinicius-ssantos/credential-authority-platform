@@ -17,6 +17,13 @@ class SbomTest(unittest.TestCase):
         self.assertEqual(len(found), 3)
         self.assertTrue(all("@sha256:" in image and len(image.split(":")[-1]) == 64 for image in found))
 
+    def test_our_images_are_inventoried_with_their_fixes(self):
+        for name in ("Dockerfile", "Dockerfile.postgres"):
+            built = sbom.package_fixes(name)
+            self.assertTrue(built.startswith("FROM "))
+            self.assertIn("busybox>=", built)
+            self.assertNotIn("COPY", built)
+
     def test_lockfiles_are_read(self):
         ecosystems = {(e, n) for e, n, _ in sbom.lock_packages()}
         self.assertIn(("PyPI", "PyJWT"), ecosystems)
