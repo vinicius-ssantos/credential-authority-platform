@@ -1,8 +1,8 @@
 # Owner only: CAP on the VPS (docs/security/vps-real-secrets.md). No agent runs this.
 #   vps-owner.ps1            first setup: asks for the two values, then gives you the unseal share
-#   vps-owner.ps1 -Set NAME  copy the value first: stores it in CAP
-#   vps-owner.ps1 -Unlock    after a VPS reboot: copy the share first
-#   vps-owner.ps1 -Backup    copy the share first: brings a backup of CAP to this PC
+#   vps-owner.ps1 -Set NAME  asks you to copy the value, then stores it in CAP
+#   vps-owner.ps1 -Unlock    after a VPS reboot: asks you to copy the share
+#   vps-owner.ps1 -Backup    asks you to copy the share: brings a backup of CAP to this PC
 #   vps-owner.ps1 -Reset     destroy the instance and its files
 param(
     [string]$Set,
@@ -29,23 +29,28 @@ function Send-Code($check) {
     Remove-Item -LiteralPath $tar
     return $code
 }
+# Running a pasted command overwrites the clipboard, so read it only after this pause.
+function Read-Copied($what) {
+    Read-Host "Copy the $what now (do not paste it here), then press Enter" | Out-Null
+    return "$(Get-Clipboard -Raw)".Trim()
+}
 function Send-Share {
-    $share = "$(Get-Clipboard -Raw)".Trim()
-    if ($share -notmatch "^[A-Za-z0-9+/]{43}=$") { Stop-Here "Copy the VPS unseal share first." }
+    $share = Read-Copied "VPS unseal share"
+    if ($share -notmatch "^[A-Za-z0-9+/]{43}=$") { Stop-Here "The clipboard does not hold the VPS unseal share." }
     Set-Clipboard " "
     return $share
 }
 
 if ($Set) {
     if ($Set -notmatch "^[A-Z][A-Z0-9_]*$") { Stop-Here "That is not a variable name." }
-    $value = "$(Get-Clipboard -Raw)".Trim()
-    if (-not $value -or $value -match "\s") { Stop-Here "Copy the value first (one line, no spaces). Nothing was stored." }
+    $value = Read-Copied "value"
+    if (-not $value -or $value -match "\s") { Stop-Here "The clipboard must hold the value (one line, no spaces). Nothing was stored." }
     if ($value -match "^[A-Za-z0-9+/]{43}=$") { Stop-Here "That looks like the unseal share, not a value. Nothing was stored." }
     Set-Clipboard " "
     $OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $value | & $Ssh @o $Server "tr -d '\r\n' | bash ~/cap-app/deploy/vps-owner.sh set $Set"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Not stored." }
-    Write-Host "Now back up: copy the share and run -Backup."
+    Write-Host "Now back up: run -Backup."
 } elseif ($Unlock) {
     Send-Share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh unlock"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Unlock failed." }
