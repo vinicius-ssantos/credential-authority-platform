@@ -95,3 +95,17 @@ instance `vps` kept running. NOT_TESTED: a reboot of the host, restore of the `v
 restarted and was ready; an undeclared action was refused (`unknown_action`). No reply carried a value. No port
 was opened and no token exists. This admits whoever holds that SSH key, who already has root there.
 NOT_TESTED: a revoked grant through this path, and use from the owner's own MCP client configuration.
+
+## Unseal after a real reboot (2026-12-30, code at 6d443f9)
+
+The owner asked the agent to reboot the VPS. Before: 21 pods running; k3s, Docker,
+Tailscale and the SSH socket enabled at boot. The host came back with boot time
+16:51:29 and all 21 pods and the four `cap-live-vps` containers running.
+
+- While sealed, the declared action was refused: `custody_unavailable`.
+- The owner ran `vps-owner.ps1 -Unlock` (reported by the owner; the agent did not
+  see the share).
+- After it, the action returned `done` and the sidecar was running and ready.
+
+NOT_TESTED: restore of a backup of the `vps` instance (the restore rehearsal used
+the synthetic instance), and a search through the sidecar after this reboot.
