@@ -72,3 +72,15 @@ certificate added, which the committed file does not have; CI builds the committ
 `start` reuses the existing containers, so an instance created before keeps its old images. To move it: `backup`,
 `destroy --yes`, then `restore` with the new code. Rehearsed once with synthetic data on 2026-12-28 (code of `df72cdc`): a task revoked before the
 backup stayed denied and a new task read. NOT_TESTED with the real App.
+
+## Scan and triage of 2026-12-30
+
+At `2a4f58d` (main): 142 components, 4 packages with a listed id (busybox in the three images, sqlite in the broker
+image), no critical score; the highest CVSS 3.1 is 7.5 (busybox, CVE-2026-124747) and the sqlite ids are scored only
+with CVSS 4.0, local attack vector. All had a fix in Alpine 3.25. The broker and database images now require it
+(`busybox>=1.38.0-r13`, `sqlite-libs>=3.54.1-r2`), and `tools/sbom.py` inventories both with their fixes.
+
+With that change, built here with the proxy certificate added: one package left, busybox in the upstream OpenBao
+image (4 ids), which CAP runs unmodified. It stays open until an image with the fix is pinned. Reachability was not
+assessed. The lab with the committed files is checked by CI. An existing instance, the VPS one included, keeps its
+old image until it is recreated (below).
