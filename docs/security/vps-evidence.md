@@ -40,3 +40,17 @@ healthy with no new restart.
 
 Not tested: CAP's instance and this delivery together (each was run separately on the VPS), a real service, and a
 service whose deployment is managed from another repository.
+
+## CAP and the k3s delivery together
+
+2026-12-30, code `b7cba14`, `deploy/vps-combined.sh`, synthetic values only. Passed: the door ran the declared
+action, which stored the value CAP delivered in a Secret in `cap-rehearsal` and restarted the toy; the running pod
+had it, and the new one after a change; no reply carried a value; an undeclared action, a missing token and a
+revoked task were refused; the namespace and the instance were removed and the other pods stayed healthy with no
+restart. Not tested: unseal after a reboot, restore on the VPS, a real service.
+
+## The sidecar, as read the same day (no values)
+
+One replica, `Recreate` strategy (a restart is a short outage), with readiness and liveness probes. Its two
+secret variables come from `m8-runtime-research-canary`. It was last applied with `kubectl` by hand (client-side
+apply), so the change that points it at `cap-repo-research` belongs in the manifest it is applied from.
