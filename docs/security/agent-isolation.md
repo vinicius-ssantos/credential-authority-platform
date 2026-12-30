@@ -23,3 +23,6 @@ Option 2 is the only one that changes what the agent *can* do at no cost, and it
 does for the owner today. **The owner decides.** Until then the claim does not change.
 
 NOT_TESTED: none of option 2 was tried. Container and k3s escapes were not examined.
+
+## Owner decision, 2026-12-30
+Option 1: keep the rule. The agent keeps its access; #117 is closed as not planned.

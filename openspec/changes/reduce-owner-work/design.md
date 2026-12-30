@@ -23,3 +23,6 @@ This does not meet "backup on a schedule" in #118; the owner decides whether it 
 The value goes from the clipboard to `cap secret set` over SSH standard input: not in arguments, not on disk.
 Empty, multi-word and share-shaped clipboards are refused, so a copied command is not stored by mistake.
 Values with spaces or several lines still need `secret import`.
+
+## Owner decision, 2026-12-30
+Unseal stays manual (option A) and backups follow changes, not a clock.
