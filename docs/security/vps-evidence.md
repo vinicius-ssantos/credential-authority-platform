@@ -87,3 +87,11 @@ after a reboot of the VPS.
 value delivered, backup, destroy, restore from that backup (6 s), the same value under the same grant, nothing
 delivered after `cap stop`, unsealed again and delivering (4 s). The instance and files were removed; the
 instance `vps` kept running. NOT_TESTED: a reboot of the host, restore of the `vps` backup itself.
+
+## The door over SSH, with a real MCP client
+
+2026-12-30, code `72d164a` on the VPS. The agent ran the MCP Inspector CLI on the owner's computer against
+`door.py --stdio` over SSH: `list_actions` gave `repo-research`; `run_action` returned `done` and the sidecar
+restarted and was ready; an undeclared action was refused (`unknown_action`). No reply carried a value. No port
+was opened and no token exists. This admits whoever holds that SSH key, who already has root there.
+NOT_TESTED: a revoked grant through this path, and use from the owner's own MCP client configuration.
