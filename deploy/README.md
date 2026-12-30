@@ -37,6 +37,13 @@ that holds the instance:
 claude mcp add cap -- python /path/to/checkout/deploy/mcp.py
 ```
 
+### Declared actions on the service's host (synthetic values only)
+
+`deploy/executor.py --config FILE run NAME` runs one command the owner declared, with the secrets its task
+delivers, and prints only `done`, `failed` or `refused`. See the file's own description for the format. It uses
+the remote client's identity, so whoever administers that host can read what it receives. Nothing calls it yet:
+there is no front door for an agent and no standing delegation.
+
 ## Daily use
 
 - `start --share-file F` after a reboot: the key store always comes back sealed.
