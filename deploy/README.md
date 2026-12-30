@@ -54,6 +54,12 @@ MCP tools over HTTP, `list_actions` and `run_action`. Generate the token yoursel
 it to the agent's client, never in a chat. It speaks plain HTTP and accepts only loopback or private addresses.
 An agent in the cloud also needs TLS and, for connectors that require it, OAuth in front; neither is built.
 
+To a client on another machine, without a listener or a token, the SSH login is the authentication:
+
+```bash
+claude mcp add cap-vps -- ssh -T -o BatchMode=yes -i KEY USER@HOST '~/cap-vps/venv/bin/python' -B '~/cap-app/deploy/door.py' --config '~/cap-vps/actions.json' --stdio
+```
+
 ```bash
 claude mcp add --transport http cap-actions http://127.0.0.1:8600/mcp --header "Authorization: Bearer TOKEN"
 ```

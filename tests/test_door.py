@@ -1,3 +1,4 @@
+import io
 import json
 import sys
 import tempfile
@@ -70,6 +71,18 @@ class DoorTest(unittest.TestCase):
         self.assertEqual(self.post(message, path="/other")[0], 403)
         self.assertEqual(self.post(message, Origin="http://evil.example")[0], 403)
         self.assertEqual(self.post({"method": "notifications/initialized"})[0], 202)
+
+    def test_stdio_answers_one_line_each(self):
+        lines = [json.dumps({"id": 1, "method": "tools/call",
+                             "params": {"name": "run_action", "arguments": {"name": "web"}}}),
+                 json.dumps({"method": "notifications/initialized"}), "not json", ""]
+        out = io.StringIO()
+        door.serve_stdio(self.config, lines, out)
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual(len(replies), 2)
+        self.assertNotIn("synthetic-value-77", out.getvalue())
+        self.assertFalse(replies[0]["result"]["isError"])
+        self.assertEqual(replies[1]["error"]["code"], -32700)
 
     def test_a_weak_token_is_refused(self):
         path = self.config.parent / "token"
