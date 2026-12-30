@@ -129,6 +129,14 @@ def remote_client(name, directory, values, manifest, check, cap, printed):
     check("a_certificate_without_its_signing_key_is_refused",
           elsewhere(task, forged).get("refused") == "bad_signature")
     executor_on_another_machine(live, bundle, task, sorted(values), check, printed)
+    standing = cap("grant", "--secrets-from", str(manifest), "--remote", "--days", "30", "--per-day", "2")
+    standing = standing.stdout.strip()
+    first, second, third = (elsewhere(standing) for _ in range(3))
+    check("a_standing_delegation_is_bounded_per_day",
+          "digests" in first and "digests" in second and third.get("refused") == "budget_exhausted", third)
+    done = cap("grant", "--secrets-from", str(manifest), "--days", "91", "--per-day", "2")
+    check("a_delegation_longer_than_90_days_is_refused", done.returncode != 0 and "invalid_change" in done.stderr,
+          done)
     cap("revoke", task)
     check("revoked_remote_task_receives_nothing", elsewhere(task).get("refused") == "task_revoked")
     done = cap("remote", "close")

@@ -1,0 +1,1 @@
+# Standing delegation\n\n## Why\nA task lasts 24 hours at most, so an agent needs the owner every day.\n\n## What Changes\n- A task may carry `per_day`: it then lasts up to 90 days and is bounded per 24 hours.\n- `cap grant --days N --per-day M`.\n\n## Impact\nSynthetic only. The pilot refuses it. Only the owner grants and widens; no rule changes.\n

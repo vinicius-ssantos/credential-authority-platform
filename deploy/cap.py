@@ -220,18 +220,21 @@ class Instance(Lab):
         return self.one_shot("remote-identity", mounts=[("registry", "ro"), ("client", "ro")],
                              extra=("--log-driver", "none"))
 
-    def grant(self, repository_id, hours, operations, budget, secrets=None, principal="agent"):
+    def grant(self, repository_id, hours, operations, budget, secrets=None, principal="agent", per_day=None):
         config = self.enrolled_config()
         require_open(config)
         if secrets and config.get("pilot"):
             raise SystemExit("cap: the pilot has no secret store")
+        if per_day and config.get("pilot"):
+            raise SystemExit("cap: the pilot has no standing delegation")
         expires = int(time.time() + hours * 3600)
         if config.get("pilot"):
             expires = min(expires, pilot.END)
         task = {"id": "task-" + uuid.uuid4().hex[:12], "principal": principal, "project": "local",
                 "environment": "live", "operations": operations,
                 "repository_ids": [repository_id] if repository_id else [], **({"secrets": secrets} if secrets else {}),
-                "expires_at": expires, "max_operations": budget}
+                "expires_at": expires, "max_operations": 0 if per_day else budget,
+                **({"per_day": per_day} if per_day else {})}
         self.change({"action": "grant_task", "task": task})
         return task["id"]
 
@@ -369,6 +372,8 @@ def main(argv=None):
     target.add_argument("--repository-id", type=int)
     target.add_argument("--secrets-from", help="a manifest: grant delivery of the names in it")
     grant.add_argument("--hours", type=float, default=1)
+    grant.add_argument("--days", type=int, help="a standing delegation, up to 90 days; needs --per-day")
+    grant.add_argument("--per-day", type=int, help="requests a standing delegation allows in 24 hours")
     grant.add_argument("--operations", type=int, default=50)
     scope = grant.add_mutually_exclusive_group()
     scope.add_argument("--metadata-only", action="store_true")
@@ -414,6 +419,8 @@ def main(argv=None):
         require_open(config)
     elif args.command == "backup":
         outside_repository(args.file)  # Refused before Docker is touched.
+    if args.command == "grant" and args.days is not None:
+        args.hours = args.days * 24
     instance = Instance(args.name, config, pem)
     if args.command not in ("init", "restore", "destroy"):
         instance.require()
@@ -452,12 +459,14 @@ def main(argv=None):
         bundle = instance.export_identity()
         with create_private(outside_repository(args.file)) as stream:
             stream.write(bundle.encode())
+    elif args.command == "grant" and (args.days is None) != (args.per_day is None):
+        raise SystemExit("cap: a standing delegation needs both --days and --per-day")
     elif args.command == "grant" and args.secrets_from:
         project, names = manifests.load(args.secrets_from)
         references = [f"{project}/{n}" for n in names]
         print("granting delivery of: " + ", ".join(references), file=sys.stderr)
         print(instance.grant(None, args.hours, ["secrets.read"], args.operations, references,
-                             "remote" if args.remote else "agent"))
+                             "remote" if args.remote else "agent", args.per_day))
     elif args.command == "grant":
         if args.remote:
             raise SystemExit("cap: the remote client is for --secrets-from only")
@@ -465,7 +474,7 @@ def main(argv=None):
         path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
         if args.issues:
             operations, path = ["repo.list_issues", "repo.read_issue"], " --issues"
-        task = instance.grant(args.repository_id, args.hours, operations, args.operations)
+        task = instance.grant(args.repository_id, args.hours, operations, args.operations, per_day=args.per_day)
         print(task)
         print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id}{path}",
               file=sys.stderr)

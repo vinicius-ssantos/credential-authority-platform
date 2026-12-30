@@ -22,12 +22,15 @@ _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
                "max_operations", "revoked"}
 MAX_GRANT_SECONDS = 24 * 3600
+# A standing delegation lasts longer and is bounded per day instead of in total.
+MAX_STANDING_SECONDS = 90 * 24 * 3600
+DAY = 24 * 3600
 MAX_OPERATIONS = 1000
 
 
 def valid_task(task):
     """Exact shape only: an unknown field or wildcard never widens anything, it invalidates."""
-    if not (isinstance(task, dict) and set(task) - {"databases", "secrets"} == TASK_FIELDS
+    if not (isinstance(task, dict) and set(task) - {"databases", "secrets", "per_day"} == TASK_FIELDS
             and isinstance(task["operations"], list) and task["operations"]
             and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG or o == SECRET_OPERATION)
                     for o in task["operations"])
@@ -47,6 +50,9 @@ def valid_task(task):
         if not (isinstance(secrets, list) and secrets and all(valid_reference(s) for s in secrets)):
             return False
     elif "secrets" in task:
+        return False
+    if "per_day" in task and not (type(task["per_day"]) is int and 0 < task["per_day"] <= MAX_OPERATIONS
+                                  and task["max_operations"] == 0):
         return False
     return (bool(task["repository_ids"]) == repositories
             and all(isinstance(task[k], str) and _NAME.fullmatch(task[k])
@@ -83,7 +89,8 @@ def apply_change(document, change, bindings, now):
         if not any(b["enabled"] and (b["subject"], b["project"], b["environment"]) ==
                    (task["principal"], task["project"], task["environment"]) for b in bindings):
             raise Deny("unknown_principal", 403)
-        if not now < task["expires_at"] <= now + MAX_GRANT_SECONDS:
+        longest = MAX_STANDING_SECONDS if "per_day" in task else MAX_GRANT_SECONDS
+        if not now < task["expires_at"] <= now + longest:
             raise Deny("invalid_change", 400)
         tasks.append(dict(task, revoked=False))
     elif action == "revoke_task":
@@ -94,6 +101,13 @@ def apply_change(document, change, bindings, now):
     else:
         raise Deny("unknown_action", 400)
     return {"version": document["version"] + 1, "tasks": tasks}
+
+
+def used(document, task_id, entries, now):
+    """Requests that count against the task's budget: the last day's for a standing one, otherwise all."""
+    standing = any(t["id"] == task_id and "per_day" in t for t in document["tasks"])
+    return sum(e.get("event") == "accepted" and e.get("task") == task_id
+               and (not standing or e["ts"] > now - DAY) for e in entries)
 
 
 def unique_object(pairs):
@@ -161,7 +175,7 @@ def authorize(policy, binding, task_id, request, used, now):
         raise Deny("secret_not_granted")
     if not (database or secrets) and request["repository_id"] not in task["repository_ids"]:
         raise Deny("repository_not_granted")
-    if used >= task["max_operations"]:
+    if used >= task.get("per_day", task["max_operations"]):
         raise Deny("budget_exhausted")
     if database:
         return {"database_role": DATABASE_CATALOG[request["operation"]]["role"]}

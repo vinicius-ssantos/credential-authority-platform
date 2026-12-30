@@ -1,0 +1,1 @@
+# Design\n\n- One optional field; a task without it behaves as before. No state schema change: uses are counted in the audit log.\n- A rolling window, so there is no reset time to wait for or exploit. It follows the host's clock.\n- Revocation, the exact operations and targets, and no self-grant are unchanged.\n- An instance built before this change refuses such a task.\n

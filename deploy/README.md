@@ -37,6 +37,12 @@ that holds the instance:
 claude mcp add cap -- python /path/to/checkout/deploy/mcp.py
 ```
 
+### Standing delegation (synthetic values only)
+
+`grant ... --days N --per-day M` lasts up to 90 days and allows M requests in any 24 hours, until `revoke`. It
+follows the machine's clock. The pilot refuses it, and the instance with real secrets must not use it: its
+document asks for the shortest useful time.
+
 ### Declared actions on the service's host (synthetic values only)
 
 `deploy/executor.py --config FILE run NAME` runs one command the owner declared, with the secrets its task
