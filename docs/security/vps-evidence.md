@@ -30,3 +30,13 @@ Kubernetes secrets: Traefik, in `edge` only; none there can create or change pod
 So no running pod was found with a configured way to Docker or the host's files. Not examined: root services and
 timers on the host, other sudoers entries, who else holds the deploy key (CI included), whether agent workloads
 on this host hold any way in over SSH, and kernel or container escapes. This is one look, not a continuous check.
+
+## Stage A2: restart of a toy service in k3s
+
+2026-12-30, code `06444fc`, `deploy/vps-k3s-toy.sh`, synthetic values only, over the same SSH path. Passed: the toy
+started in the new namespace `cap-rehearsal`; `deploy/k8s_secret.py` stored a value and restarted it, and the
+running pod had that value; the same again with a second value; the namespace was deleted; every other pod stayed
+healthy with no new restart.
+
+Not tested: CAP's instance and this delivery together (each was run separately on the VPS), a real service, and a
+service whose deployment is managed from another repository.
