@@ -1,6 +1,7 @@
 #!/bin/bash
 # Owner only (docs/security/vps-real-secrets.md, stage B). Run by deploy/vps-owner.ps1; no agent runs this.
 #   setup   create the instance, ask for the two values, declare the one action
+#   set     store one of the two values, read from stdin
 #   unlock  after a reboot: unseal with the share the .ps1 just placed
 #   backup  stop, write backup.tar, start again with the share the .ps1 just placed
 #   reset   destroy the instance and its files
@@ -37,6 +38,10 @@ setup)
     until cap secret set $PROJECT "$k" >/dev/null; do echo "Try $k again (Ctrl+C gives up)."; done
   done
   echo "DONE: values stored, grant for $days days, action '$PROJECT' declared. Nothing was applied to the service yet." ;;
+set)
+  case " $KEYS " in *" ${2:-} "*) ;; *) die "name one of: $KEYS" ;; esac
+  cap secret set $PROJECT "$2" >/dev/null || die "not stored: is CAP unlocked?"
+  echo "DONE: $2 stored. The service still has the old value until the action runs." ;;
 unlock)
   [ -f "$D/share" ] || die "no share was sent"
   cap start --share-file "$D/share" >/dev/null; code=$?; rm -f "$D/share"
@@ -50,5 +55,5 @@ backup)
   [ $made = 0 ] && echo "DONE: backed up and unlocked" || die "the backup failed; CAP is unlocked again" ;;
 reset)
   [ -x "$PY" ] && cap destroy --yes; rm -rf "$D"; echo "DONE: removed" ;;
-*) die "setup, unlock, backup or reset" ;;
+*) die "setup, set, unlock, backup or reset" ;;
 esac

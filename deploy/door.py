@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""The agent's way in: MCP over HTTP with two tools, list the declared actions and run one.
+"""The agent's way in: MCP with two tools, list the declared actions and run one.
 
+    door.py --config ACTIONS --stdio
     door.py --config ACTIONS --token-file FILE --listen 127.0.0.1:8600
 
-It runs beside the executor. It speaks plain HTTP, so it listens only on a loopback or private address: put TLS
+It runs beside the executor. With --stdio there is no listener and no token: whoever can start it (over SSH, say)
+is let in. Over HTTP it is plain, so it listens only on a loopback or private address: put TLS
 in front of anything wider than the machine. Whoever holds the token can run every declared action.
 """
 import argparse
@@ -104,6 +106,27 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(202) if result is None else self.reply(200, result)
 
 
+def serve_stdio(config_file, lines, out):
+    """One JSON-RPC message a line, one reply a line."""
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            if len(line) > MAX_BODY:
+                raise ValueError
+            message = json.loads(line)
+        except ValueError:
+            result = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "bad request"}}
+        else:
+            try:
+                result = answer(executor.load(config_file), message)
+            except SystemExit as refused:
+                result = {"jsonrpc": "2.0", "id": message.get("id") if isinstance(message, dict) else None,
+                          "error": {"code": -32000, "message": str(refused)}}
+        if result is not None:
+            print(json.dumps(result), file=out, flush=True)
+
+
 def read_token(path):
     path = Path(path).resolve()
     if path.is_relative_to(executor.ROOT):
@@ -120,10 +143,15 @@ def read_token(path):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", required=True)
-    parser.add_argument("--token-file", required=True)
+    parser.add_argument("--token-file")
+    parser.add_argument("--stdio", action="store_true")
     parser.add_argument("--listen", default="127.0.0.1:8600")
     args = parser.parse_args(argv)
     executor.load(args.config)  # Refused now rather than at the first request.
+    if args.stdio:
+        return serve_stdio(args.config, sys.stdin, sys.stdout)
+    if not args.token_file:
+        parser.error("--token-file is required unless --stdio")
     host, port = listen_address(args.listen).rsplit(":", 1)
     with Door((host, int(port)), args.config, read_token(args.token_file)) as door:
         door.serve_forever()
