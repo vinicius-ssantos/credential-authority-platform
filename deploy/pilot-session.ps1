@@ -30,7 +30,8 @@ try {
     $started = $LASTEXITCODE -eq 0
     Remove-Item -LiteralPath $share
     if (-not $started) { throw "The pilot did not unlock. Is it the current share?" }
-    $task = "$(py -B $Cap --name $Name grant --repository-id $RepositoryId --issues --hours 0.5 | Select-Object -First 1)".Trim()
+    $printed = @(py -B $Cap --name $Name grant --repository-id $RepositoryId --issues --hours 0.5)  # all of it: cutting the pipe fails the command
+    $task = "$($printed[0])".Trim()
     if ($LASTEXITCODE -ne 0 -or $task -notmatch "^task-") { throw "grant failed" }
     Set-Clipboard "Use the cap tools to list the open issues and read them. task: $task, repository_id: $RepositoryId"
     Write-Host "`nReady. Paste into Claude (the request is in the clipboard)."
