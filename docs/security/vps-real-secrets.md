@@ -16,6 +16,18 @@ An agent may install CAP on the owner's current VPS and run it there:
 - check first that no other session or deployment is at work there, and that memory and disk suffice;
 - destroy it and remove its files at the end, and record what was and was not tested.
 
+## Stage A2: restart of a toy service in k3s (allowed)
+
+An agent may also prove `deploy/k8s_secret.py` on the VPS's k3s, with synthetic values only:
+
+- create one namespace named `cap-rehearsal`, and in it a toy deployment and its Secret; nothing outside it, and no
+  cluster-wide object, role or binding;
+- the toy runs an image already on the host or a small public one, asks for at most 100 MiB of memory and 0.1 CPU,
+  publishes nothing and has no host access;
+- use `sudo` only to run `k3s kubectl`, only on that namespace apart from reading whether other pods stay healthy;
+- check first that the namespace does not exist and that the host is healthy; delete the namespace at the end, also
+  on failure, and record what was and was not tested.
+
 ## Stage B: real secrets (not allowed yet)
 
 No real secret goes to the VPS under this document. A later change, integrated by the owner, names the first
