@@ -3,10 +3,14 @@
 
     migrate.py plan                          the Secrets the workloads use, names only
     migrate.py run NAMESPACE/SECRET [...]    or: run all
+    migrate.py rotate NAMESPACE/SECRET ENTRY  owner only: a new value, read from standard input
 
 Runs on the cluster's host (docs/security/vps-real-secrets.md, stage C). For each Secret it stores the entries in
 CAP, grants their delivery, declares an action that writes them to a Secret named cap-SECRET, runs it and checks
 that the copy is identical. The original Secret is never changed and no workload is restarted or repointed.
+
+rotate stores a new value of one entry of a migrated Secret, writes the copy again, restarts the workloads that
+name the copy and waits for them. The original keeps the old value.
 Values stay in this process and the ones it starts; nothing they print is shown.
 """
 import argparse
@@ -43,6 +47,23 @@ def referenced(workloads):
         namespace = item["metadata"]["namespace"]
         if namespace not in EXCLUDED_NAMESPACES:
             found.update((namespace, name) for name in names if not name.startswith("cap-"))
+    return sorted(found)
+
+
+def users(workloads, namespace, secret):
+    """The workloads of the namespace that name the Secret and can be restarted."""
+    found = []
+    for item in workloads["items"]:
+        kind = item["kind"].lower()
+        spec = item["spec"]
+        pod = spec.get("template", {}).get("spec", {})
+        names = [v["secret"]["secretName"] for v in pod.get("volumes", []) if "secret" in v]
+        for container in pod.get("containers", []) + pod.get("initContainers", []):
+            names += [e["valueFrom"]["secretKeyRef"]["name"] for e in container.get("env", [])
+                      if "secretKeyRef" in e.get("valueFrom", {})]
+            names += [f["secretRef"]["name"] for f in container.get("envFrom", []) if "secretRef" in f]
+        if item["metadata"]["namespace"] == namespace and secret in names and kind != "cronjob":
+            found.append(f"{kind}/{item['metadata']['name']}")
     return sorted(found)
 
 
@@ -139,18 +160,59 @@ class Migration:
         self.save(config)
         return len(mapping)
 
+    def rotate(self, namespace, secret, entry, value):
+        action = f"{namespace}-{secret}"
+        config = self.actions()
+        declared = config["actions"].get(action)
+        if not declared:
+            raise Skip("not migrated: run it first")
+        command = declared["command"]
+        keys = [command[i + 1].partition("=") for i, part in enumerate(command) if part == "--key"]
+        names = {data_key or name: name for name, _, data_key in keys}
+        if entry not in names:
+            raise Skip("its entries are " + ", ".join(sorted(names)))
+        if not vault.valid_value(value):
+            raise Skip(f"the value is empty, has a NUL or is over {vault.MAX_VALUE} bytes")
+        self.call(self.cap + ["secret", "set", action, names[entry]], value, "storing in CAP")
+        if self.perform(self.state, config, action)["status"] != "done":
+            raise Skip("CAP holds the new value but the action did not apply it: the services keep the old one")
+        copy = self.get("secret", f"cap-{secret}", "--namespace", namespace)
+        if copy.get("data", {}).get(entry) != base64.b64encode(value.encode()).decode():
+            raise Skip("the copy does not hold the new value: no service was restarted")
+        kubectl = shlex.split(self.kubectl) + ["--namespace", namespace, "rollout"]
+        found = users(self.get("deployments,statefulsets,daemonsets", "--namespace", namespace), namespace,
+                      f"cap-{secret}")
+        for workload in found:
+            self.call(kubectl + ["restart", workload], step=f"restarting {workload}")
+            self.call(kubectl + ["status", workload, "--timeout=240s"], step=f"waiting for {workload}")
+        return found
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--state", default=str(Path.home() / "cap-vps"))
     parser.add_argument("--name", default="vps")
     parser.add_argument("--kubectl", default="sudo -n k3s kubectl")
-    parser.add_argument("command", choices=("plan", "run"))
-    parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET, or all")
+    parser.add_argument("command", choices=("plan", "run", "rotate"))
+    parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET or all; rotate: NAMESPACE/SECRET ENTRY")
     args = parser.parse_args(argv)
     # vps-owner.sh leaves a docker stand-in here where docker needs sudo.
     os.environ["PATH"] = str(Path(args.state) / "bin") + os.pathsep + os.environ.get("PATH", "")
     migration = Migration(args.state, args.name, args.kubectl)
+    if args.command == "rotate":
+        if len(args.targets) != 2:
+            raise SystemExit("cap: rotate NAMESPACE/SECRET ENTRY, with the value on standard input")
+        namespace, _, secret = args.targets[0].partition("/")
+        try:
+            restarted = migration.rotate(namespace, secret, args.targets[1], sys.stdin.read().removesuffix("\n"))
+        except Skip as why:
+            print(f"{args.targets[0]}: NOT rotated: {why}")
+            return 1
+        except Exception as problem:  # The type only: a message could quote a value.
+            print(f"{args.targets[0]}: NOT rotated: {type(problem).__name__}")
+            return 1
+        print(f"{args.targets[0]}: {args.targets[1]} changed; restarted: {', '.join(restarted) or 'nothing'}")
+        return 0
     found = migration.plan()
     if args.command == "plan":
         done = migration.actions()["actions"]

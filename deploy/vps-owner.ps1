@@ -1,11 +1,15 @@
 # Owner only: CAP on the VPS (docs/security/vps-real-secrets.md). No agent runs this.
 #   vps-owner.ps1            first setup: asks for the two values, then gives you the unseal share
 #   vps-owner.ps1 -Set NAME  asks you to copy the value, then stores it in CAP
+#   vps-owner.ps1 -Rotate NAMESPACE/SECRET -Entry NAME
+#                            new value of a migrated Secret: stored, copied, its services restarted
 #   vps-owner.ps1 -Unlock    after a VPS reboot: asks you to copy the share
 #   vps-owner.ps1 -Backup    asks you to copy the share: brings a backup of CAP to this PC
 #   vps-owner.ps1 -Reset     destroy the instance and its files
 param(
     [string]$Set,
+    [string]$Rotate,
+    [string]$Entry,
     [switch]$Unlock,
     [switch]$Backup,
     [string]$BackupDir = "$env:USERPROFILE\cap-backups",
@@ -50,6 +54,19 @@ if ($Set) {
     $OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $value | & $Ssh @o $Server "tr -d '\r\n' | bash ~/cap-app/deploy/vps-owner.sh set $Set"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Not stored." }
+    Write-Host "Now back up: run -Backup."
+} elseif ($Rotate) {
+    if ($Rotate -cnotmatch "^[a-z0-9-]+/[a-z0-9.-]+$" -or $Entry -notmatch "^[A-Za-z0-9._-]+$") {
+        Stop-Here "Use -Rotate NAMESPACE/SECRET -Entry NAME."
+    }
+    if ((Send-Code "test -e ~/cap-vps/instance") -ne 0) { Stop-Here "Could not send the code." }
+    $value = Read-Copied "new value"
+    if (-not $value -or $value -match "[\r\n]") { Stop-Here "The clipboard must hold the value, on one line. Nothing was changed." }
+    if ($value -match "^[A-Za-z0-9+/]{43}=$") { Stop-Here "That looks like the unseal share, not a value. Nothing was changed." }
+    Set-Clipboard " "
+    $OutputEncoding = New-Object System.Text.UTF8Encoding $false
+    $value | & $Ssh @o $Server "tr -d '\r\n' | ~/cap-vps/venv/bin/python -B ~/cap-app/deploy/migrate.py rotate $Rotate $Entry"
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Not rotated. Read the message above." }
     Write-Host "Now back up: run -Backup."
 } elseif ($Unlock) {
     Send-Share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh unlock"
