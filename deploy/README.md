@@ -62,6 +62,12 @@ For a Kubernetes service, the declared command can be `deploy/k8s_secret.py`: it
 Secret kept for CAP, on kubectl's standard input, and restarts the deployment. The cluster then holds those values,
 like any Secret. Tried with a toy service and synthetic values (`docs/security/vps-evidence.md`); never with a real service.
 
+### The owner's script for the VPS
+
+`deploy/vps-owner.ps1` (owner only, `docs/security/vps-real-secrets.md`) sends this checkout to the VPS, creates the
+instance, asks for the two values, declares the action and hands over the unseal share. `-Unlock` after a reboot,
+`-Reset` to destroy it.
+
 ## Daily use
 
 - `start --share-file F` after a reboot: the key store always comes back sealed.
