@@ -7,7 +7,6 @@ pilot (docs/security/pilot-real-use.md): only the owner runs it, within the limi
 import argparse
 import contextlib
 import getpass
-import ipaddress
 import json
 import os
 import re
@@ -21,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lab"))
 from cap import dotenv, manifest as manifests, pilot, vault  # noqa: E402
+from cap.common import listen_address  # noqa: E402
 from run import VOLUMES, Lab, create_network, docker  # noqa: E402
 
 KEPT = tuple(v for v in VOLUMES if v != "restore")  # Everything an instance is, except the unseal share.
@@ -45,9 +45,6 @@ def create_private(path):
 
 
 EMULATOR_URL = "http://provider:8081"
-# 100.64.0.0/10 is what mesh VPNs such as Tailscale hand out; it is not routed on the public internet.
-PRIVATE = tuple(ipaddress.IPv4Network(n) for n in
-                ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"))
 
 
 def require_open(config):
@@ -337,19 +334,6 @@ def pilot_settings(args):
                                               if int(i) != args.rehearsal_not_installed]
     require_open(config)
     return config, outside_repository(args.key_file).read_bytes()
-
-
-def listen_address(value):
-    """ADDRESS:PORT on a private or loopback IPv4 address. A public or wildcard address is refused."""
-    host, _, port = value.rpartition(":")
-    try:
-        address = ipaddress.IPv4Address(host)
-        number = int(port)
-    except ValueError:
-        raise SystemExit("cap: --address takes IPv4:PORT") from None
-    if not (0 < number < 65536 and any(address in network for network in PRIVATE)):
-        raise SystemExit("cap: listen only on a private or loopback address, such as a VPN's 100.x address")
-    return f"{address}:{number}"
 
 
 def main(argv=None):
