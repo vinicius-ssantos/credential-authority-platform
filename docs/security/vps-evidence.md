@@ -18,5 +18,15 @@ restart since the host started, three hours before.
 Added to the host and removed by the script: the images it pulled or built. Left behind: Docker's build cache.
 
 Not tested: a real service, a k3s workload receiving values, restart of the VPS and unsealing, backup there, and
-load. **Not checked, and required before stage B:** which workloads on the host can reach Docker or the host's
-files. The `deploy` user has `sudo` without a password, so whoever holds its key administers the host.
+load. The `deploy` user has `sudo` without a password, so whoever holds its key administers the host.
+
+## What on the host could reach the values (read-only look, same day)
+
+21 k3s pods: none privileged, none mounting a host path, none using the host's network, process or IPC space.
+One adds a capability (CoreDNS, to bind a low port). One service account outside `kube-system` can read
+Kubernetes secrets: Traefik, in `edge` only; none there can create or change pods. Service namespaces enforce the
+`restricted` or `baseline` pod security level; `default` enforces none. The `docker` and `sudo` groups are empty.
+
+So no running pod was found with a configured way to Docker or the host's files. Not examined: root services and
+timers on the host, other sudoers entries, who else holds the deploy key (CI included), whether agent workloads
+on this host hold any way in over SSH, and kernel or container escapes. This is one look, not a continuous check.
