@@ -80,3 +80,10 @@ The same day the owner ran `deploy/vps-owner.ps1 -Backup` (`177dd51`) and report
 `backed up and unlocked`, and the archive saved on their PC after the hash check. So the instance stopped, was
 backed up and unsealed again with the share kept by the owner. NOT_TESTED: restore from that archive, unseal
 after a reboot of the VPS.
+
+## Restore and a second unseal, rehearsed
+
+2026-12-30, code `dd90dad`, `deploy/vps-restore-rehearsal.sh`, synthetic value, instance `rehearsal`. Passed: a
+value delivered, backup, destroy, restore from that backup (6 s), the same value under the same grant, nothing
+delivered after `cap stop`, unsealed again and delivering (4 s). The instance and files were removed; the
+instance `vps` kept running. NOT_TESTED: a reboot of the host, restore of the `vps` backup itself.
