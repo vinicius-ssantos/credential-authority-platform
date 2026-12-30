@@ -1,9 +1,12 @@
 # Owner only: CAP on the VPS (docs/security/vps-real-secrets.md). No agent runs this.
 #   vps-owner.ps1            first setup: asks for the two values, then gives you the unseal share
 #   vps-owner.ps1 -Unlock    after a VPS reboot: copy the share first
+#   vps-owner.ps1 -Backup    copy the share first: brings a backup of CAP to this PC
 #   vps-owner.ps1 -Reset     destroy the instance and its files
 param(
     [switch]$Unlock,
+    [switch]$Backup,
+    [string]$BackupDir = "$env:USERPROFILE\cap-backups",
     [switch]$Reset,
     [string]$Server = "deploy@100.70.103.115",
     [string]$Key = "$env:USERPROFILE\.ssh\hostinger_platform_deploy",
@@ -11,27 +14,50 @@ param(
 )
 $o = @("-i", $Key, "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=10")
 function Stop-Here($why) { Write-Warning $why; Read-Host "Press Enter to close" | Out-Null; exit 1 }
+$sshLine = "$Ssh -i `"$Key`" -o IdentitiesOnly=yes -o ConnectTimeout=10 $Server"
 
-if ($Unlock) {
+# Send this checkout's committed code. The VPS needs no GitHub credential.
+function Send-Code($check) {
+    $repo = Split-Path $PSScriptRoot -Parent
+    $tar = Join-Path ([IO.Path]::GetTempPath()) "cap-app-$PID.tar"
+    git -C $repo -c core.autocrlf=false archive --format=tar -o $tar HEAD
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Could not pack the code." }
+    cmd /c "$sshLine `"$check && rm -rf ~/cap-app && mkdir -m 700 ~/cap-app && tar -x -C ~/cap-app`" < `"$tar`"" | Out-Host
+    $code = $LASTEXITCODE
+    Remove-Item -LiteralPath $tar
+    return $code
+}
+function Send-Share {
     $share = "$(Get-Clipboard -Raw)".Trim()
     if ($share -notmatch "^[A-Za-z0-9+/]{43}=$") { Stop-Here "Copy the VPS unseal share first." }
     Set-Clipboard " "
-    $share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh unlock"
+    return $share
+}
+
+if ($Unlock) {
+    Send-Share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh unlock"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Unlock failed." }
+} elseif ($Backup) {
+    $share = Send-Share
+    if ((Send-Code "test -e ~/cap-vps/instance") -ne 0) { Stop-Here "Could not send the code. CAP was not stopped." }
+    Write-Host "Backing up: CAP stops for a moment and unlocks again..."
+    $share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh backup"
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Backup failed. Read the message above." }
+    New-Item -ItemType Directory -Force $BackupDir | Out-Null
+    $file = Join-Path $BackupDir "cap-vps-$(Get-Date -Format yyyyMMdd-HHmmss).tar"
+    cmd /c "$sshLine `"cat ~/cap-vps/backup.tar`" > `"$file`""
+    $expected = "$(& $Ssh @o $Server 'sha256sum ~/cap-vps/backup.tar')".Split(" ")[0]
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
+        Stop-Here "The copy does not match. The backup is still in ~/cap-vps/backup.tar on the VPS."
+    }
+    & $Ssh @o $Server "rm -f ~/cap-vps/backup.tar"
+    Write-Host "`nBackup saved: $file`nKeep it away from the unseal share: with both, anyone has the instance."
 } elseif ($Reset) {
     if ((Read-Host "This destroys the VPS instance and its stored values. Type 'destroy'") -ne "destroy") { exit 2 }
     & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh reset"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Reset failed." }
 } else {
-    # Send this checkout's committed code. The VPS needs no GitHub credential.
-    $repo = Split-Path $PSScriptRoot -Parent
-    $tar = Join-Path ([IO.Path]::GetTempPath()) "cap-app-$PID.tar"
-    git -C $repo -c core.autocrlf=false archive --format=tar -o $tar HEAD
-    if ($LASTEXITCODE -ne 0) { Stop-Here "Could not pack the code." }
-    $sshLine = "$Ssh -i `"$Key`" -o IdentitiesOnly=yes -o ConnectTimeout=10 $Server"
-    cmd /c "$sshLine `"test ! -e ~/cap-vps/instance && rm -rf ~/cap-app && mkdir -m 700 ~/cap-app && tar -x -C ~/cap-app`" < `"$tar`""
-    $sent = $LASTEXITCODE
-    Remove-Item -LiteralPath $tar
+    $sent = Send-Code "test ! -e ~/cap-vps/instance"
     if ($sent -ne 0) { Stop-Here "Could not send the code. Already set up? Use -Unlock, or -Reset to start over." }
     & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh setup"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Setup failed. Run with -Reset before trying again." }
