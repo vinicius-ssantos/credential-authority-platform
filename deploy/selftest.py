@@ -71,6 +71,7 @@ def executor_on_another_machine(live, bundle, task, names, check, printed):
              "spec = json.load(sys.stdin)\n"
              "script = pathlib.Path('/tmp/src/deploy/executor.py')\n"
              "script.parent.mkdir(parents=True)\n"
+             "pathlib.Path('/tmp/src/lab').symlink_to('/app')\n"  # As in a checkout, ahead of deploy/cap.py.
              "script.write_text(spec['executor'])\n"
              "for name, body in spec['files'].items():\n"
              "    pathlib.Path('/tmp', name).write_text(json.dumps(body))\n"
@@ -84,6 +85,31 @@ def executor_on_another_machine(live, bundle, task, names, check, printed):
     check("executor_runs_a_declared_action_and_returns_only_the_status",
           done.returncode == 0 and done.stdout.strip() == '{"action": "web", "status": "done"}' and not done.stderr,
           done)
+    ask = ("import os,secrets,subprocess,sys,time,urllib.request\n"
+           "token = secrets.token_hex(24)\n"
+           "open('/tmp/token', 'w').write(token)\n"
+           "door = subprocess.Popen([sys.executable, '-B', '/tmp/src/deploy/door.py', '--config', "
+           "'/tmp/actions.json', '--token-file', '/tmp/token'], env=dict(os.environ, PYTHONPATH='/app'))\n"
+           "body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', "
+           "'params': {'name': 'run_action', 'arguments': {'name': 'web'}}}).encode()\n"
+           "request = urllib.request.Request('http://127.0.0.1:8600/mcp', body, "
+           "{'Authorization': 'Bearer ' + token})\n"
+           "for attempt in range(50):\n"
+           "    try:\n"
+           "        print(urllib.request.urlopen(request, timeout=60).read().decode()); break\n"
+           "    except OSError:\n"
+           "        time.sleep(0.2)\n"
+           "door.kill()\n")
+    scripts = {"door.py": (ROOT / "deploy" / "door.py").read_text(encoding="utf-8")}
+    done = subprocess.run(["docker", "run", "--rm", "--interactive", "--log-driver", "none", "--network",
+                           f"{live}-front", f"{live}:local", "python", "-c",
+                           start.split("sys.exit(")[0] + "for name, text in spec['scripts'].items():\n"
+                           "    script.with_name(name).write_text(text)\n" + ask],
+                          input=json.dumps(dict(spec, scripts=scripts)), capture_output=True, text=True, timeout=180)
+    printed.append(done)
+    check("an_agent_runs_the_action_through_the_door",
+          done.returncode == 0 and '\\"status\\": \\"done\\"' in done.stdout
+          and '"isError": false' in done.stdout, done)
 
 
 def remote_client(name, directory, values, manifest, check, cap, printed):

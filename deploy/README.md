@@ -47,8 +47,16 @@ document asks for the shortest useful time.
 
 `deploy/executor.py --config FILE run NAME` runs one command the owner declared, with the secrets its task
 delivers, and prints only `done`, `failed` or `refused`. See the file's own description for the format. It uses
-the remote client's identity, so whoever administers that host can read what it receives. Nothing calls it yet:
-there is no front door for an agent and no standing delegation.
+the remote client's identity, so whoever administers that host can read what it receives.
+
+`deploy/door.py --config FILE --token-file FILE --listen 127.0.0.1:8600` offers those actions to an agent as two
+MCP tools over HTTP, `list_actions` and `run_action`. Generate the token yourself (32 characters or more) and give
+it to the agent's client, never in a chat. It speaks plain HTTP and accepts only loopback or private addresses.
+An agent in the cloud also needs TLS and, for connectors that require it, OAuth in front; neither is built.
+
+```bash
+claude mcp add --transport http cap-actions http://127.0.0.1:8600/mcp --header "Authorization: Bearer TOKEN"
+```
 
 ## Daily use
 
