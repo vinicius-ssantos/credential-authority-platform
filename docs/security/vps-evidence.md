@@ -109,3 +109,14 @@ Tailscale and the SSH socket enabled at boot. The host came back with boot time
 
 NOT_TESTED: restore of a backup of the `vps` instance (the restore rehearsal used
 the synthetic instance), and a search through the sidecar after this reboot.
+
+## Migration of the other services' Secrets (2026-12-30, code at 93c9268)
+
+Stage C, after the owner merged it. `migrate.py plan` listed 16 Secrets. `migrate.py run all` reported each as
+migrated with an identical copy: 16 Secrets, 32 entries, in `data`, `edge-connector`, `engineering`, `knowledge`
+and `mcp`. No value appeared in its output. Originals unchanged; no workload restarted or repointed.
+
+The first attempt stored nothing: docker needs sudo on this host and the caller's `PATH` lacked the stand-in that
+`vps-owner.sh` creates. The run that worked added it to `PATH` with the same code; the tool now adds it itself.
+
+NOT_TESTED: any service reading its `cap-*` Secret, and a backup of the instance after the migration.
