@@ -4,6 +4,7 @@
 #   set     store one of the two values, read from stdin
 #   unlock  after a reboot: unseal with the share the .ps1 just placed
 #   backup  stop, write backup.tar, start again with the share the .ps1 just placed
+#   upgrade run the code just sent on the existing instance: no value or share is needed
 #   reset   destroy the instance and its files
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd); D=$HOME/cap-vps; N=${CAP_NAME:-vps}
@@ -53,7 +54,10 @@ backup)
   cap backup "$D/backup.tar" >/dev/null; made=$?
   cap start --share-file "$D/share" >/dev/null || die "did not unlock again: run -Unlock with the current share"
   [ $made = 0 ] && echo "DONE: backed up and unlocked" || die "the backup failed; CAP is unlocked again" ;;
+upgrade)
+  cap upgrade >/dev/null || die "not upgraded. If CAP stopped answering, run -Upgrade again"
+  echo "DONE: the broker runs the new code" ;;
 reset)
   [ -x "$PY" ] && cap destroy --yes; rm -rf "$D"; echo "DONE: removed" ;;
-*) die "setup, set, unlock, backup or reset" ;;
+*) die "setup, set, unlock, backup, upgrade or reset" ;;
 esac

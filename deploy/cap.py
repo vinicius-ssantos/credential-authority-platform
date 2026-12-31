@@ -179,6 +179,15 @@ class Instance(Lab):
         for part in reversed(self.parts()):
             docker("stop", self.name(part))
 
+    def upgrade(self):
+        """Run this checkout's code in place: the volumes and the unsealed custody server are left as they are."""
+        self.build()  # First: if it fails, the running broker is untouched.
+        for part in ("broker", "provider"):
+            docker("rm", "--force", self.name(part), check=False)
+        self.services()
+        self.ready()
+        self.checkpoint()
+
     def change(self, change):
         change["expected_version"] = int(self.one_shot("policy-version", mounts=[("registry", "ro")]))
         reply, _ = self.administer(change, subject="owner")
@@ -418,6 +427,7 @@ def main(argv=None):
     restore.add_argument("--share-file", required=True)
     restore.add_argument("--keep-grants", action="store_true",
                          help="keep the backup's grants usable; by default they are all revoked")
+    commands.add_parser("upgrade", help="run this checkout's code on the existing instance")
     commands.add_parser("destroy").add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(argv)
 
@@ -508,6 +518,10 @@ def main(argv=None):
         instance.backup(args.file)
     elif args.command == "restore":
         instance.restore(args.file, args.share_file, args.keep_grants)
+    elif args.command == "upgrade":
+        if instance.enrolled_config().get("pilot"):
+            raise SystemExit("cap: recreate a pilot instead")
+        instance.upgrade()
     elif args.command == "destroy":
         instance.destroy()
     return 0
