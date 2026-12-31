@@ -34,7 +34,7 @@ An agent may also prove `deploy/k8s_secret.py` on the VPS's k3s, with synthetic 
 **The service:** `repo-research-sidecar` (namespace `mcp`). **The secret names, and no others:**
 `REPO_RESEARCH_GITHUB_TOKEN` and `REPO_RESEARCH_SIDECAR_API_KEY`.
 
-**The owner alone** runs `init`, `start`, `secret`, `grant`, `revoke`, `backup` and `restore` on one instance
+**The owner alone** runs `init`, `start`, `secret`, `grant`, `revoke`, `backup`, `restore` and `upgrade` on one instance
 named `vps`, types the two values, keeps the unseal share and unseals after each restart. A standing delegation,
 if any, is bounded per day and ends by 2027-06-30. The API key stays the current one: it is not rotated here.
 

@@ -6,6 +6,7 @@
 #   vps-owner.ps1 -Renew     new grants for the declared actions (they last at most 90 days)
 #   vps-owner.ps1 -Unlock    after a VPS reboot: asks you to copy the share
 #   vps-owner.ps1 -Backup    asks you to copy the share: brings a backup of CAP to this PC
+#   vps-owner.ps1 -Upgrade   runs the code of main on the existing instance: nothing is destroyed
 #   vps-owner.ps1 -Reset     destroy the instance and its files
 param(
     [string]$Set,
@@ -16,6 +17,7 @@ param(
     [switch]$Backup,
     [string]$BackupDir = "$env:USERPROFILE\cap-backups",
     [switch]$Reset,
+    [switch]$Upgrade,
     [string]$Server = "deploy@100.70.103.115",
     [string]$Key = "$env:USERPROFILE\.ssh\hostinger_platform_deploy",
     [string]$Ssh = "ssh"
@@ -102,6 +104,10 @@ if ($Set) {
     }
     & $Ssh @o $Server "rm -f ~/cap-vps/backup.tar"
     Write-Host "`nBackup saved: $file`nKeep it away from the unseal share: with both, anyone has the instance."
+} elseif ($Upgrade) {
+    if ((Send-Code "test -e ~/cap-vps/instance") -ne 0) { Stop-Here "Could not send the code." }
+    & $Ssh @o $Server "bash ~/cap-app/deploy/vps-owner.sh upgrade"
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Upgrade failed. Read the message above." }
 } elseif ($Reset) {
     if ((Read-Host "This destroys the VPS instance and its stored values. Type 'destroy'") -ne "destroy") { exit 2 }
     & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh reset"
