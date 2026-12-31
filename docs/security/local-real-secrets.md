@@ -1,4 +1,4 @@
-# Owner's real secrets for one project, on the owner's computer
+# Owner's real secrets for the owner's own projects, on the owner's computer
 
 **Takes effect only if the owner integrates the pull request that adds this file.** It is a risk acceptance by
 the sole operator, not a qualification and not an independent or human review.
@@ -9,7 +9,8 @@ decision. The values the project needs stay where the owner keeps them outside C
 ## Allowed
 
 - One instance (`deploy/`, named `infra`) on the owner's own computer, separate from the pilot.
-- The secrets of one project, `personal-platform-infra`, listed by name in its manifest.
+- The secrets of projects the owner owns and keeps on that computer, each listed by name in its own manifest. The
+  manifests stay outside this repository.
 - The owner alone runs `init`, `start`, `secret`, `grant`, `run`, `backup` and `restore`, and keeps the unseal
   share. Programs that receive the values are started by the owner, on that computer.
 - No agent runs those commands, or reads, receives or asks for a value, the share, a backup or the `.env` file's
@@ -17,7 +18,7 @@ decision. The values the project needs stay where the owner keeps them outside C
 
 ## Not allowed
 
-The remote client (`remote listen`, `remote export`), the VPS or any shared host, another project, or CAP
+The remote client (`remote listen`, `remote export`), the VPS or any shared host, a project of someone else, or CAP
 managing or rotating anything at a provider. Changing what runs in production needs its own authorization.
 
 ## How it is used
@@ -38,6 +39,7 @@ computer, the share, a backup or an unexplained audit entry.
   agent with a shell on that computer could read the values from a running container, or grant itself a task.
 - A delivered value leaves CAP: the program, and anyone with Docker access to a container it starts, can read and
   keep it. Revoking does not take it back.
+- One instance and one unseal share hold the secrets of every listed project: losing or exposing them reaches all.
 - The `.env` file and its old copies still hold the values until the owner removes them. CAP does not yet replace
   them as the only copy.
 - Real use of secret storage is new: it has been tested with synthetic values only. Losing the share, or the
