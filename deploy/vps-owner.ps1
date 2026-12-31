@@ -35,6 +35,10 @@ function Send-Code($check) {
 }
 # Running a pasted command overwrites the clipboard, so read it only after this pause.
 function Read-Copied($what) {
+    $history = (Get-ItemProperty HKCU:\Software\Microsoft\Clipboard -ErrorAction SilentlyContinue).EnableClipboardHistory
+    if ($history -eq 1) {
+        Write-Warning "Clipboard history is on: Windows keeps what you copy. Turn it off and clear it (Win+V)."
+    }
     Read-Host "Copy the $what now (do not paste it here), then press Enter" | Out-Null
     return "$(Get-Clipboard -Raw)".Trim()
 }
