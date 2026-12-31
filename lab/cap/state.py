@@ -72,6 +72,8 @@ def apply(db, entry):
                    (entry["event"] + "_version", entry["version"]))
     db.execute("INSERT INTO meta VALUES ('last_seq',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                (entry["seq"],))
+    db.execute("INSERT INTO meta VALUES ('last_hash',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+               (entry["hash"],))
 
 
 class State:
@@ -109,9 +111,13 @@ class State:
         try:
             with closing(self.connect()) as db:
                 row = db.execute("SELECT value FROM meta WHERE key='last_seq'").fetchone()
+                head = db.execute("SELECT value FROM meta WHERE key='last_hash'").fetchone()
         except sqlite3.Error:
             raise Deny("state_unavailable", 503) from None
         if (row[0] if row else 0) != len(entries):
+            raise Deny("quarantine_state_mismatch", 503)
+        # A rewrite of the same length. State from before this key was kept has none until its next record.
+        if head and head[0] != entries[-1]["hash"]:
             raise Deny("quarantine_state_mismatch", 503)
 
     def record(self, event):

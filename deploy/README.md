@@ -212,7 +212,9 @@ python deploy/cap.py restore ../cap-backup.tar --share-file ../cap-unseal-share
 - `backup` stops the instance. Start it again with `start`.
 - Restore needs the backup **and** the share. Move the share to another device; without it the backup is useless
   and with both, anyone has the instance. The backup also holds the administrator and agent keys.
-- A restore brings back the policy of that moment: revoke again what you revoked afterwards.
+- A restore revokes every task of the backup, because the backup knows nothing of later revocations: grant again
+  what you need (on the VPS, `vps-owner.ps1 -Renew`). `--keep-grants` keeps them: then revoke again what you revoked
+  afterwards. Secrets deleted or changed after the backup come back either way.
 - Lost share: nothing is recoverable. Create a new instance and a new GitHub App key.
 
 ## The pilot with a real GitHub App (owner only)
