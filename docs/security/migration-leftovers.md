@@ -9,7 +9,9 @@ deletes an original Secret or rotates a value (`vps-real-secrets.md`, stage C).
 |---|---|---|
 | `engineering/ao-grant` | an acceptance script writes a new one on each run | only if that script stops being used |
 | `knowledge/ke-grants` | the ingest script rewrites it | the script would have to store the grants in CAP |
-| `mcp/m8-gateway-canary-secrets` | the gateway's Redis reads it; Redis has no persistence and a restart drops the OAuth state | integrate and apply personal-platform-infra#502 when signing in again is acceptable |
+
+`mcp/m8-gateway-canary-secrets` left this list the same day: the owner applied personal-platform-infra#502, and
+`migrate.py plan` no longer names it.
 
 ## Original Secrets that nothing reads
 
