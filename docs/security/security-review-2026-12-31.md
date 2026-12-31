@@ -10,7 +10,7 @@ No critical finding.
 | # | Severity | Finding | Disposition |
 |---|---|---|---|
 | 1 | High | An agent may integrate code under `deploy/` that later runs with real values and the share, and may run `migrate.py` from `main`. PR 127, a change to `migrate.py`, was integrated and run by the agent. | Fix: only the owner integrates `deploy/` and `lab/cap/` (rule, this change). |
-| 2 | High | The CI runner on the owner's PC has the Docker socket and runs pull request code before anyone reads it. The same PC holds the SSH key with sudo on the VPS and the CAP backups. The repository is private. | **Open: the owner accepts it or moves CI off that PC.** |
+| 2 | High | The CI runner on the owner's PC has the Docker socket and runs pull request code before anyone reads it. The same PC holds the SSH key with sudo on the VPS and the CAP backups. The repository is private. | Owner decision, 2026-12-31: CI leaves that PC. The runner of this repository was removed and `CI_DOCKER_RUNS_ON` deleted. Runners of the owner's other repositories on the same PC are outside this review. |
 | 3 | Medium | Windows clipboard history is on. The share and typed values pass through the clipboard. | The owner script now warns. **Open: the owner turns it off and clears it.** |
 | 4 | Medium | Some values appear to be shared by two Secrets (MCP bearer token; Redis password and URL), judged by their names. Rotating one side alone would break the pair. | Do not rotate those with `-Rotate` until both sides are handled. |
 | 5 | Low | `executor.py` puts values in the environment of the program and its children. Root and the same user can read it. | Accept: residual of the shared VPS. |
