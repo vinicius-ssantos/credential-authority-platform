@@ -1,10 +1,11 @@
 # Credential Authority Platform (CAP)
 
-Status: M0 and M1 accepted; synthetic lab only, no real credentials. Private, self-hosted, multi-project and multi-provider identity and credential governance for autonomous engineering. Providers remain authoritative issuers. Prefer federation and short-lived credentials; no universal master token.
+Status: a synthetic lab, plus an instance in limited real use by its sole operator. Real values are allowed only as [AGENTS.md](AGENTS.md) and the documents under `docs/security/` say, within their scope and end dates. It is not qualified: no independent review or security qualification has happened (issue #29). Private, self-hosted, multi-project and multi-provider identity and credential governance for autonomous engineering. Providers remain authoritative issuers. Prefer federation and short-lived credentials; no universal master token.
 
-MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped policy, lifecycle, typed proxy, audit and independent recovery. Later: ecosystem integration, other providers, discovery, drift, recommendations and exception-oriented UI. No real credentials or production migration during discovery.
+MVP: isolated GitHub sandbox, verified workload identity, deterministic scoped policy, lifecycle, typed proxy, audit and independent recovery. Later: ecosystem integration, other providers, discovery, drift, recommendations and exception-oriented UI.
 
 - [Synthetic lab: first executable slice](lab/README.md) (synthetic only; qualifies no milestone)
+- [Real use on the owner's VPS, and its limits](docs/security/vps-real-secrets.md)
 - [Architecture](docs/architecture.md)
 - [Roadmap](docs/roadmap.md)
 - [Backlog](docs/backlog.md)
