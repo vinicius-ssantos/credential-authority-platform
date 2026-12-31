@@ -14,6 +14,17 @@ records a new decision.
 - The owner alone creates the App, downloads its key, runs `init` and keeps the unseal share. No agent reads,
   receives or asks for the key, the share or a backup.
 
+## Short-lived tokens to the owner's programs
+
+**Takes effect only if the owner integrates the pull request that adds this section**, and only on a pilot the owner
+creates with `init --token-delivery`. It is the one case where a provider token leaves CAP.
+
+- A task may hand a program on the owner's computer an installation token that GitHub expires within one hour, with
+  `contents:read` or `issues:read` on one repository of the task. No write permission.
+- The owner alone grants such a task and runs `token` or `git-credential`. No agent runs them or reads a token.
+- Risks accepted: whoever controls the receiving program can copy the token and use it until it expires, and
+  revoking the task does not take back a delivered token.
+
 ## Not allowed
 
 Write permissions, other providers or secrets, consumers or gateways, production, shared or remote hosts.

@@ -17,6 +17,9 @@ DATABASE_CATALOG = {
 }
 # Delivery of a project's secrets to a program. Unlike the others, the values leave the broker.
 SECRET_OPERATION = "secrets.read"
+# Delivery of a short-lived installation token to a program: the one case where a provider token leaves the broker.
+TOKEN_OPERATION = "token.issue"
+TOKEN_PERMISSIONS = {"contents:read", "issues:read"}  # Read only. A write needs its own rule first.
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
@@ -30,14 +33,14 @@ MAX_OPERATIONS = 1000
 
 def valid_task(task):
     """Exact shape only: an unknown field or wildcard never widens anything, it invalidates."""
-    if not (isinstance(task, dict) and set(task) - {"databases", "secrets", "per_day"} == TASK_FIELDS
+    if not (isinstance(task, dict) and set(task) - {"databases", "secrets", "per_day", "token_permissions"} == TASK_FIELDS
             and isinstance(task["operations"], list) and task["operations"]
-            and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG or o == SECRET_OPERATION)
-                    for o in task["operations"])
+            and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG
+                                          or o in (SECRET_OPERATION, TOKEN_OPERATION)) for o in task["operations"])
             and isinstance(task["repository_ids"], list)):
         return False
     # Each kind of operation names its own targets, and a task without that kind names none.
-    repositories = any(o in CATALOG for o in task["operations"])
+    repositories = any(o in CATALOG or o == TOKEN_OPERATION for o in task["operations"])
     databases = task.get("databases")
     if any(o in DATABASE_CATALOG for o in task["operations"]):
         if not (isinstance(databases, list) and databases
@@ -50,6 +53,13 @@ def valid_task(task):
         if not (isinstance(secrets, list) and secrets and all(valid_reference(s) for s in secrets)):
             return False
     elif "secrets" in task:
+        return False
+    if TOKEN_OPERATION in task["operations"]:
+        wanted = task.get("token_permissions")
+        if not (isinstance(wanted, list) and wanted and all(isinstance(p, str) for p in wanted)
+                and set(wanted) <= TOKEN_PERMISSIONS):
+            return False
+    elif "token_permissions" in task:
         return False
     if "per_day" in task and not (type(task["per_day"]) is int and 0 < task["per_day"] <= MAX_OPERATIONS
                                   and task["max_operations"] == 0):
@@ -134,6 +144,10 @@ def parse_request(request):
                 or not all(valid_name(n) for n in names) or not distinct(names)):
             raise Deny("invalid_request", 400)
         return request
+    if operation == TOKEN_OPERATION:  # The task fixes the permissions: the request cannot name any.
+        if set(request) != {"operation", "repository_id"} or type(request["repository_id"]) is not int:
+            raise Deny("invalid_request", 400)
+        return request
     if not isinstance(operation, str) or operation not in CATALOG:
         raise Deny("unknown_operation")
     if set(request) != {"operation", "repository_id"} | CATALOG[operation]["fields"]:
@@ -181,4 +195,6 @@ def authorize(policy, binding, task_id, request, used, now):
         return {"database_role": DATABASE_CATALOG[request["operation"]]["role"]}
     if secrets:
         return {}
+    if request["operation"] == TOKEN_OPERATION:
+        return dict([p.split(":") for p in task["token_permissions"]], metadata="read")
     return dict(CATALOG[request["operation"]]["permissions"])

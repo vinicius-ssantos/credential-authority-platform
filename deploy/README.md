@@ -259,6 +259,24 @@ clipboard and keeps one issue task open until you press Enter):
 
 To end it: `python deploy/cap.py --name pilot destroy --yes`, and delete the App at GitHub.
 
+## Short-lived tokens for your programs
+
+On the emulator, or on a pilot created with `--token-delivery` (`docs/security/pilot-real-use.md`):
+
+```bash
+python deploy/cap.py --name pilot grant --repository-id ID --token contents:read --hours 8
+```
+
+```bash
+python deploy/cap.py --name pilot token --task TASK --repository-id ID -- PROGRAM
+```
+
+The program finds `GITHUB_TOKEN`, valid for at most one hour. For `git`, so that each operation asks for a new token:
+
+```bash
+git -c credential.helper= -c "credential.helper=!py -B /path/to/deploy/cap.py --name pilot git-credential --task TASK --repository-id ID" pull
+```
+
 ## Limits you accept
 
 - **The agent must not have Docker or your user account.** Anyone who has them can read the volumes, take the

@@ -248,9 +248,12 @@ class Instance(Lab):
         return self.one_shot("remote-identity", mounts=[("registry", "ro"), ("client", "ro")],
                              extra=("--log-driver", "none"))
 
-    def grant(self, repository_id, hours, operations, budget, secrets=None, principal="agent", per_day=None):
+    def grant(self, repository_id, hours, operations, budget, secrets=None, principal="agent", per_day=None,
+              token_permissions=None):
         config = self.enrolled_config()
         require_open(config)
+        if token_permissions and not config.get("token_delivery"):
+            raise SystemExit("cap: this instance does not deliver tokens")
         if secrets and config.get("pilot"):
             raise SystemExit("cap: the pilot has no secret store")
         if per_day and config.get("pilot"):
@@ -262,15 +265,15 @@ class Instance(Lab):
                 "environment": "live", "operations": operations,
                 "repository_ids": [repository_id] if repository_id else [], **({"secrets": secrets} if secrets else {}),
                 "expires_at": expires, "max_operations": 0 if per_day else budget,
-                **({"per_day": per_day} if per_day else {})}
+                **({"per_day": per_day} if per_day else {}),
+                **({"token_permissions": token_permissions} if token_permissions else {})}
         self.change({"action": "grant_task", "task": task})
         self.checkpoint()
         return task["id"]
 
-    def deliver(self, task, project, names):
-        """The values, over a container whose output Docker does not keep."""
-        spec = {"as": "agent", "task": task,
-                "request": {"operation": "secrets.read", "project": project, "names": names}}
+    def fetch(self, task, request):
+        """A result that carries a credential, over a container whose output Docker does not keep."""
+        spec = {"as": "agent", "task": task, "request": request}
         result = self.run("agent", ["ingress"], [("client", "ro")], ["cap.client", json.dumps(spec)], detach=False,
                           extra=("--log-driver", "none"))
         if result.returncode:
@@ -278,7 +281,13 @@ class Instance(Lab):
         reply = json.loads(result.stdout)[0]
         if reply["status"] != 200:
             raise SystemExit(f"cap: refused: {reply['body'].get('reason')}")
-        return reply["body"]["result"]["values"]
+        return reply["body"]["result"]
+
+    def deliver(self, task, project, names):
+        return self.fetch(task, {"operation": "secrets.read", "project": project, "names": names})["values"]
+
+    def token(self, task, repository_id):
+        return self.fetch(task, {"operation": "token.issue", "repository_id": repository_id})["token"]
 
     def read(self, task, repository_id, path, issues=False, number=None):
         request = {"operation": "repo.read_content" if path else "repo.read_metadata", "repository_id": repository_id}
@@ -366,7 +375,7 @@ def pilot_settings(args):
     if len(repositories) != len(args.repository) or len(repositories) > pilot.MAX_REPOSITORIES:
         raise SystemExit("the pilot allows one to three different repositories")
     config = {"app_id": args.app_id, "installation_id": args.installation_id, "repositories": repositories,
-              "pilot": True, "api_url": EMULATOR_URL if args.rehearsal else pilot.GITHUB}
+              "pilot": True, **({"token_delivery": True} if args.token_delivery else {}), "api_url": EMULATOR_URL if args.rehearsal else pilot.GITHUB}
     if args.rehearsal:
         config["installed_repository_ids"] = [int(i) for i in repositories
                                               if int(i) != args.rehearsal_not_installed]
@@ -381,6 +390,8 @@ def main(argv=None):
     init = commands.add_parser("init")
     init.add_argument("--share-file", required=True)
     init.add_argument("--github-app", action="store_true", help="the owner only: the read-only pilot")
+    init.add_argument("--token-delivery", action="store_true",
+                      help="with --github-app: let tasks hand short-lived tokens to the owner's programs")
     init.add_argument("--rehearsal", action="store_true", help="the pilot's path against the emulator")
     init.add_argument("--rehearsal-not-installed", type=int, help=argparse.SUPPRESS)
     init.add_argument("--app-id", type=int)
@@ -400,6 +411,8 @@ def main(argv=None):
     scope = grant.add_mutually_exclusive_group()
     scope.add_argument("--metadata-only", action="store_true")
     scope.add_argument("--issues", action="store_true", help="read issues instead of files")
+    scope.add_argument("--token", action="append", choices=["contents:read", "issues:read"],
+                       help="let a program receive a GitHub token of at most one hour with this permission")
     grant.add_argument("--remote", action="store_true", help="for the client on another machine")
     remote = commands.add_parser("remote").add_subparsers(dest="action", required=True)
     remote.add_parser("listen").add_argument("--address", required=True, help="private IPv4:PORT, never public")
@@ -422,6 +435,12 @@ def main(argv=None):
     run.add_argument("--task", required=True)
     run.add_argument("--manifest", default="cap.json")
     run.add_argument("program", nargs=argparse.REMAINDER)
+    for command, text in (("token", "run a program with GITHUB_TOKEN: token --task T --repository-id N -- program"),
+                          ("git-credential", "a git credential helper that asks for a new token each time")):
+        sub = commands.add_parser(command, help=text)
+        sub.add_argument("--task", required=True)
+        sub.add_argument("--repository-id", type=int, required=True)
+        sub.add_argument("program" if command == "token" else "action", nargs=argparse.REMAINDER if command == "token" else None)
     commands.add_parser("revoke").add_argument("task")
     read = commands.add_parser("read")
     read.add_argument("--task", required=True)
@@ -489,6 +508,16 @@ def main(argv=None):
         project, names = manifests.load(args.manifest)
         command = args.program[1:] if args.program[:1] == ["--"] else args.program
         return manifests.run_with(command, instance.deliver(args.task, project, names))
+    elif args.command == "token":
+        command = args.program[1:] if args.program[:1] == ["--"] else args.program
+        if not command:
+            raise SystemExit("cap: name the program after --")
+        return manifests.run_with(command, {"GITHUB_TOKEN": instance.token(args.task, args.repository_id)})
+    elif args.command == "git-credential":
+        # git writes what it wants on standard input. Only github.com over HTTPS is answered; store and erase are not.
+        wanted = dict(line.split("=", 1) for line in sys.stdin.read().splitlines() if "=" in line)
+        if args.action == "get" and (wanted.get("protocol"), wanted.get("host")) == ("https", "github.com"):
+            print("username=x-access-token\npassword=" + instance.token(args.task, args.repository_id))
     elif args.command == "remote" and args.action == "listen":
         instance.listen(listen_address(args.address))
     elif args.command == "remote" and args.action in ("disable", "enable"):
@@ -514,10 +543,14 @@ def main(argv=None):
         path = "" if args.metadata_only else " --path FILE"  # A metadata-only task may not read content.
         if args.issues:
             operations, path = ["repo.list_issues", "repo.read_issue"], " --issues"
-        task = instance.grant(args.repository_id, args.hours, operations, args.operations, per_day=args.per_day)
+        if args.token:
+            operations, path = ["token.issue"], ""
+        task = instance.grant(args.repository_id, args.hours, operations, args.operations, per_day=args.per_day,
+                              token_permissions=args.token)
         print(task)
-        print(f"read with: --name {args.name} read --task {task} --repository-id {args.repository_id}{path}",
-              file=sys.stderr)
+        use = "token" if args.token else "read"
+        print(f"{use} with: --name {args.name} {use} --task {task} --repository-id {args.repository_id}"
+              + (" -- PROGRAM" if args.token else path), file=sys.stderr)
     elif args.command == "revoke":
         instance.change({"action": "revoke_task", "task_id": args.task})
         instance.checkpoint()

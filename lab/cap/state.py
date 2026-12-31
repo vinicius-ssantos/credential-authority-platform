@@ -22,7 +22,8 @@ OPEN_STATES = ("requested", "issued")
 TRANSITIONS = {
     None: {"requested"},
     "requested": {"failed", "unknown", "issued", "revoked_confirmed", "revocation_unconfirmed"},
-    "issued": {"unknown", "revoked_confirmed", "revocation_unconfirmed"},
+    "issued": {"unknown", "revoked_confirmed", "revocation_unconfirmed", "delivered"},
+    "delivered": {"expired_unconfirmed"},  # A program holds the token; only time ends it.
     "unknown": {"expired_unconfirmed"},
     "revocation_unconfirmed": {"expired_unconfirmed"},
 }

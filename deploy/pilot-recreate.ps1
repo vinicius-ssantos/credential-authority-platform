@@ -8,7 +8,8 @@ param(
     [string]$Dir,                               # where the share waits until saved; default: above the checkout
     [string]$Name = "pilot",
     [string]$RunnerPattern = "^github-.*runner",
-    [string]$Cap
+    [string]$Cap,
+    [switch]$TokenDelivery                      # let your programs receive short-lived read tokens
 )
 $checkout = Split-Path $PSScriptRoot -Parent
 if (-not $Cap) { $Cap = Join-Path $PSScriptRoot "cap.py" }
@@ -37,7 +38,7 @@ $code = 1
 $created = $false
 try {
     py -B $Cap --name $Name destroy --yes
-    py -B $Cap --name $Name init --share-file $share --github-app --app-id $AppId --installation-id $InstallationId --key-file $KeyFile --repository $Repository
+    py -B $Cap --name $Name init --share-file $share --github-app --app-id $AppId --installation-id $InstallationId --key-file $KeyFile --repository $Repository $(if ($TokenDelivery) { "--token-delivery" })
     if ($LASTEXITCODE -ne 0) { throw "init failed" }
     $created = $true
     Remove-Item -LiteralPath $KeyFile
@@ -49,9 +50,15 @@ try {
     Remove-Item -LiteralPath $share
     Set-Clipboard " "
 
-    py -B $Cap --name $Name grant --repository-id $repositoryId --issues --hours 0.5
-    if ($LASTEXITCODE -ne 0) { throw "grant failed" }
-    Read-Host "`nSend the task id to the agent. Press Enter here when it is done" | Out-Null
+    if ($TokenDelivery) {
+        py -B $Cap --name $Name grant --repository-id $repositoryId --token contents:read --hours 8
+        if ($LASTEXITCODE -ne 0) { throw "grant failed" }
+        Read-Host "`nUse the command above in another window. Press Enter here to stop the instance" | Out-Null
+    } else {
+        py -B $Cap --name $Name grant --repository-id $repositoryId --issues --hours 0.5
+        if ($LASTEXITCODE -ne 0) { throw "grant failed" }
+        Read-Host "`nSend the task id to the agent. Press Enter here when it is done" | Out-Null
+    }
     $code = 0
 } catch {
     Write-Warning "$_"

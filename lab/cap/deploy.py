@@ -71,6 +71,8 @@ def enroll(pem=None):
     """Prints the unseal share once, as the only line of output, and never stores it."""
     config = json.loads(os.environ["CAP_PROVIDER_CONFIG"])
     config.setdefault("positive_repository_id", min(int(k) for k in config["repositories"]))
+    if not config.get("pilot"):  # The emulator. A real App delivers tokens only when the owner asks at init.
+        config["token_delivery"] = True
     write(custody.CA, os.environ["CAP_CUSTODY_CA"])
     wait_for_bao()
     init = bao("PUT", "sys/init", {"secret_shares": 1, "secret_threshold": 1})
