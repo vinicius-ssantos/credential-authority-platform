@@ -2,6 +2,8 @@
 from pathlib import Path
 import json
 import sys
+import socket
+import threading
 import tempfile
 import unittest
 from unittest import mock
@@ -15,7 +17,14 @@ from cap.policy import CATALOG, apply_change, authorize, parse_request, used, va
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
-from cap import recovery  # noqa: E402
+from cap import recovery, relay  # noqa: E402
+
+# The broker's handling is tested without its signing libraries, which the CI job of these tests does not install.
+_CRYPTO = "cryptography.hazmat.primitives"
+with mock.patch.dict(sys.modules, {name: mock.MagicMock() for name in (
+        "jwt", "cryptography", "cryptography.hazmat", _CRYPTO, _CRYPTO + ".asymmetric",
+        _CRYPTO + ".asymmetric.ed25519")}):
+    from cap import broker  # noqa: E402
 
 DENIED = {"event": "denied", "reason": "synthetic"}
 
@@ -166,6 +175,44 @@ class FirewallTest(unittest.TestCase):
     def test_duplicate_keys_are_refused(self):
         with self.assertRaises(ValueError):
             json.loads('{"a": 1, "a": 2}', object_pairs_hook=unique_object)
+
+
+class FloodAndRevocationTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        containment = Path(temp.name) / "containment.json"
+        containment.write_text('{"disabled_principals": []}')
+        self.state = mock.Mock()
+        self.state.require_current.side_effect = Deny("synthetic")
+        self.broker = broker.Broker("r", "p", self.state, None, None, containment)
+
+    def test_refusals_are_not_recorded_without_end(self):
+        for _ in range(100):
+            self.assertEqual(self.broker.handle("t", b"{}", b"peer")[1]["decision"], "deny")
+        self.assertEqual(self.state.record.call_count, broker.DENIALS_RECORDED_PER_MINUTE)
+
+    def test_a_task_revoked_after_admission_delivers_nothing(self):
+        self.broker.secrets = mock.Mock(**{"read.return_value": "synthetic"})
+        rules = {"tasks": [{"id": "t", "revoked": True}]}
+        with mock.patch.object(broker.registry, "load_policy", return_value=rules):
+            with self.assertRaises(Deny):
+                self.broker.deliver("c", "remote", "t", {"project": "p", "names": ["A"]}, {})
+        self.state.record.assert_not_called()
+
+
+class RelayDeadlineTest(unittest.TestCase):
+    def test_a_connection_is_cut_after_the_total_time(self):
+        upstream = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(upstream.close)
+        client, served = socket.socketpair()
+        self.addCleanup(client.close)
+        self.addCleanup(served.close)
+        with mock.patch.object(relay, "TARGET", upstream.getsockname()), mock.patch.object(relay, "MAX_SECONDS", 0.2):
+            handler = threading.Thread(target=relay.Relay, args=(served, None, None), daemon=True)
+            handler.start()
+            handler.join(5)
+        self.assertFalse(handler.is_alive())
 
 
 class PolicyAdministrationTest(unittest.TestCase):

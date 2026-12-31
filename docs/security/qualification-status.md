@@ -41,11 +41,11 @@ measured again. The other lab programs run in CI on each commit.
 
 ## Open findings of the automated review of 6220e8f
 
-- Medium-high: every admitted bad request is appended to a log that is read whole on each request and never rotated;
-  the holder of the remote certificate can probably exhaust the broker's memory.
-- Medium: no command disables or rotates a leaked remote identity, which lasts 365 days.
-- Low: a request already in flight may finish just after a revocation.
-- Low: slow connections can use up the relay's slots.
+- Reduced, not closed: at most 30 refusals a minute per certificate are recorded, but the log is still read whole on
+  each request and never rotated.
+- `cap.py remote disable` refuses a leaked remote identity; it is not replaced without recreating the instance.
+- A revocation is read again just before acting; one that arrives during the action itself does not undo it.
+- A relay connection ends after 120 seconds; 32 new ones can still occupy it for that long.
 
 On the VPS the broker listens on loopback only. The administration log has no checkpoint. A writer of the delivery
 log who also writes the control volume, or who rewrites only what follows the last checkpoint and also writes the

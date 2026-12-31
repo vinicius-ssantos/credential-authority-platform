@@ -236,6 +236,13 @@ class Instance(Lab):
         docker("rm", "--force", self.name("relay"), check=False)
         docker("network", "rm", self.name("front"), check=False)
 
+    def contain_remote(self, disable):
+        """A leaked remote identity is refused from the next request on, whatever it was granted."""
+        result = self.run("deploy", ["backend"], [("control", "rw")],
+                          ["cap.recovery", "contain" if disable else "release", "remote"], detach=False)
+        if result.returncode:
+            raise SystemExit("cap: not changed")
+
     def export_identity(self):
         """The remote client's certificate and keys, once, for the owner to carry to the other machine."""
         return self.one_shot("remote-identity", mounts=[("registry", "ro"), ("client", "ro")],
@@ -397,6 +404,8 @@ def main(argv=None):
     remote = commands.add_parser("remote").add_subparsers(dest="action", required=True)
     remote.add_parser("listen").add_argument("--address", required=True, help="private IPv4:PORT, never public")
     remote.add_parser("close")
+    remote.add_parser("disable", help="refuse the remote identity, for a leaked identity file")
+    remote.add_parser("enable")
     remote.add_parser("export").add_argument("file")
     secret = commands.add_parser("secret").add_subparsers(dest="action", required=True)
     for action in ("set", "delete", "list"):
@@ -482,6 +491,8 @@ def main(argv=None):
         return manifests.run_with(command, instance.deliver(args.task, project, names))
     elif args.command == "remote" and args.action == "listen":
         instance.listen(listen_address(args.address))
+    elif args.command == "remote" and args.action in ("disable", "enable"):
+        instance.contain_remote(args.action == "disable")
     elif args.command == "remote" and args.action == "close":
         instance.unlisten()
     elif args.command == "remote":

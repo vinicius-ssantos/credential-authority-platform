@@ -12,6 +12,7 @@ from .common import serve_until_stopped
 TARGET = ("broker", 8080)
 MAX_CONNECTIONS = 32
 IDLE_SECONDS = 30
+MAX_SECONDS = 120  # In total: a peer that trickles bytes cannot keep a slot.
 _slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
 
 
@@ -29,6 +30,14 @@ def pump(source, sink):
                 pass
 
 
+def cut(*sockets):
+    for side in sockets:
+        try:
+            side.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+
 class Relay(socketserver.BaseRequestHandler):
     def handle(self):
         if not _slots.acquire(blocking=False):
@@ -37,10 +46,16 @@ class Relay(socketserver.BaseRequestHandler):
             with socket.create_connection(TARGET, timeout=10) as upstream:
                 self.request.settimeout(IDLE_SECONDS)
                 upstream.settimeout(IDLE_SECONDS)
-                back = threading.Thread(target=pump, args=(upstream, self.request))
-                back.start()
-                pump(self.request, upstream)
-                back.join()
+                deadline = threading.Timer(MAX_SECONDS, cut, (self.request, upstream))
+                deadline.daemon = True
+                deadline.start()
+                try:
+                    back = threading.Thread(target=pump, args=(upstream, self.request))
+                    back.start()
+                    pump(self.request, upstream)
+                    back.join()
+                finally:
+                    deadline.cancel()
         except OSError:
             pass
         finally:

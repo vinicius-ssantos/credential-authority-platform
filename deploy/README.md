@@ -181,7 +181,8 @@ Carry the identity file to the other machine over a channel you trust, delete th
 python deploy/cap_remote.py --identity ../cap-remote-identity.json --server 100.64.0.2:8443 --task TASK -- npm start
 ```
 
-`remote close` removes the way in. Know before relying on it:
+`remote close` removes the way in. `remote disable` refuses the identity from the next request on (a leaked
+identity file) and `remote enable` accepts it again. Know before relying on it:
 
 - **The identity file is a key.** Whoever has it and can reach the address receives what the remote tasks list, until
   the task ends. It is valid for 365 days and there is one per instance; to replace it, re-create the instance.
