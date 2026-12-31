@@ -27,7 +27,7 @@ The tool SHALL refuse to write a share or backup, inside the repository.
 - **THEN** the command fails
 
 ### Requirement: Pilot limits
-With a real App the tool SHALL accept only read-only contents, issues and metadata, selected repositories equal to the declared one to three, and dates up to 2027-01-31; otherwise it SHALL leave no instance.
+With a real App the tool SHALL accept only read-only contents, issues and metadata, selected repositories equal to the declared one to three, and dates up to 2027-06-30; otherwise it SHALL leave no instance.
 
 #### Scenario: Broader App
 - **WHEN** the App has another permission, write access or another repository
