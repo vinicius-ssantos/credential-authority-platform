@@ -17,7 +17,14 @@ from cap.policy import CATALOG, apply_change, authorize, parse_request, used, va
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
-from cap import broker, recovery, relay  # noqa: E402
+from cap import recovery, relay  # noqa: E402
+
+# The broker's handling is tested without its signing libraries, which the CI job of these tests does not install.
+_CRYPTO = "cryptography.hazmat.primitives"
+with mock.patch.dict(sys.modules, {name: mock.MagicMock() for name in (
+        "jwt", "cryptography", "cryptography.hazmat", _CRYPTO, _CRYPTO + ".asymmetric",
+        _CRYPTO + ".asymmetric.ed25519")}):
+    from cap import broker  # noqa: E402
 
 DENIED = {"event": "denied", "reason": "synthetic"}
 
