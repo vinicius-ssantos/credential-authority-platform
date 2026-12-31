@@ -169,6 +169,11 @@ def remote_client(name, directory, values, manifest, check, cap, printed):
     done = cap("grant", "--secrets-from", str(manifest), "--days", "91", "--per-day", "2")
     check("a_delegation_longer_than_90_days_is_refused", done.returncode != 0 and "invalid_change" in done.stderr,
           done)
+    done = cap("remote", "disable")
+    check("a_disabled_remote_identity_is_refused",
+          done.returncode == 0 and elsewhere(task).get("refused") == "principal_contained", done)
+    done = cap("remote", "enable")
+    check("an_enabled_remote_identity_works_again", done.returncode == 0 and "digests" in elsewhere(task), done)
     cap("revoke", task)
     check("revoked_remote_task_receives_nothing", elsewhere(task).get("refused") == "task_revoked")
     done = cap("remote", "close")

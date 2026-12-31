@@ -26,6 +26,8 @@ REVOKE_ATTEMPTS = 3
 CONFIRM_DELAYS = (0.25, 0.5, 1, 2)
 CONFIRM_BUDGET = 6  # Seconds for all confirmation reads and waits together.
 DEFAULT_REQUESTS_PER_MINUTE = 600
+# The log is read whole on every request: a certificate that is only refused must not grow it at the request rate.
+DENIALS_RECORDED_PER_MINUTE = 30
 
 
 def expiry_bound(issued, assumed):
@@ -53,7 +55,7 @@ class Broker:
         self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
-        self.limiter = Limiter()
+        self.limiter, self.denials = Limiter(), Limiter()
         self.databases = databases or {}
         self.secrets = secrets
 
@@ -116,13 +118,23 @@ class Broker:
                 run = self.deliver
             return 200, run(correlation, principal, claims["task"], request, permissions)
         except Deny as denial:
+            recorded, first = self.denials.admit(identity.thumbprint(peer), DENIALS_RECORDED_PER_MINUTE,
+                                                 time.monotonic())
             try:
-                self.state.record({"event": "denied", "correlation": correlation,
-                                   "principal": principal, "reason": denial.reason})
+                if recorded:
+                    self.state.record({"event": "denied", "correlation": correlation,
+                                       "principal": principal, "reason": denial.reason})
+                elif first:
+                    print("denials_not_recorded for_this_minute", flush=True)
             except Deny as unrecorded:
                 # The refusal stands; quarantine and audit faults are only visible here.
                 print("unrecorded_denial", denial.reason, unrecorded.reason, flush=True)
             return denial.status, {"decision": "deny", "reason": denial.reason, "correlation_id": correlation}
+
+    def require_not_revoked(self, task):
+        """Read again just before acting: a revocation may have arrived since the request was admitted."""
+        if any(t["id"] == task and t["revoked"] for t in registry.load_policy(self.policy_path)["tasks"]):
+            raise Deny("task_revoked")
 
     def execute(self, correlation, principal, task, request, permissions):
         grant = {"event": "grant", "grant_id": correlation, "principal": principal, "task": task,
@@ -155,6 +167,7 @@ class Broker:
             # Containment is re-read at execution time, not only at admission.
             if self.contained(principal):
                 raise Deny("principal_contained")
+            self.require_not_revoked(task)
             status, body = self.provider.read(token, request)
             if status != 200:
                 raise Deny("provider_read_failed", 502)
@@ -219,6 +232,7 @@ class Broker:
         values = {name: self.secrets.read(request["project"], name) for name in request["names"]}
         if self.contained(principal):
             raise Deny("principal_contained")
+        self.require_not_revoked(task)
         # Recorded before the answer: if it cannot be recorded, nothing is delivered.
         self.state.record({"event": "delivery", "correlation": correlation, "principal": principal, "task": task,
                            "project": request["project"], "names": request["names"]})
