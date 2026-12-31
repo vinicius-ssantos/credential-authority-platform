@@ -2,8 +2,8 @@
 import datetime
 
 GITHUB = "https://api.github.com"
-# The pilot ends 2027-01-31, that day included.
-END = int(datetime.datetime(2027, 2, 1, tzinfo=datetime.timezone.utc).timestamp())
+# The pilot ends 2027-06-30, that day included.
+END = int(datetime.datetime(2027, 7, 1, tzinfo=datetime.timezone.utc).timestamp())
 MAX_REPOSITORIES = 3
 ALLOWED = {"contents", "issues", "metadata"}
 

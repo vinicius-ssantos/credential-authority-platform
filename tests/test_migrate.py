@@ -85,6 +85,21 @@ class MigrateTest(unittest.TestCase):
                 migration.rotate("n", "s", "users.acl", new)
             self.assertNotIn("restart", [part for c, _ in self.calls for part in c])
 
+    def test_renewal_replaces_each_grant_and_revokes_the_old_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            migration = self.build(directory)
+            migration.migrate("n", "s")
+            self.calls.clear()
+
+            def run(command, input=None, **kwargs):
+                self.calls.append((command, input))
+                return SimpleNamespace(returncode=0, stdout="task-2\n")
+
+            migration.run = run
+            self.assertEqual(migration.renew(), ["n-s"])
+            self.assertEqual(migration.actions()["actions"]["n-s"]["task"], "task-2")
+            self.assertEqual(self.calls[-1][0][-2:], ["revoke", "task-1"])
+
     def test_only_what_workloads_name_outside_system_namespaces(self):
         def workload(namespace, name):
             return {"metadata": {"namespace": namespace}, "spec": {"template": {"spec": {

@@ -49,7 +49,7 @@ EMULATOR_URL = "http://provider:8081"
 
 def require_open(config):
     if config.get("pilot") and time.time() >= pilot.END:
-        raise SystemExit("cap: the pilot ended on 2027-01-31; destroy the instance and delete the App key")
+        raise SystemExit("cap: the pilot ended on 2027-06-30; destroy the instance and delete the App key")
 
 
 class Instance(Lab):
