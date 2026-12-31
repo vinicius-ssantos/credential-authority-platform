@@ -370,6 +370,32 @@ def main():
                   '"isError": false' in done.stdout and "synthetic body" in done.stdout, done)
             done = read(issues)
             check("issue_task_reads_no_files", done.returncode == 1 and "operation_not_granted" in done.stdout, done)
+            done = cap("grant", "--repository-id", "1001", "--token", "contents:read")
+            short = done.stdout.strip()
+            check("owner_grants_token_delivery", done.returncode == 0 and short.startswith("task-"), done)
+            probe = "import os; print(len(os.environ.get('GITHUB_TOKEN', '')) > 10)"
+            done = cap("token", "--task", short, "--repository-id", "1001", "--", sys.executable, "-c", probe)
+            check("a_program_receives_a_token_in_its_environment", done.stdout.strip() == "True", done)
+            helper = [sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name, "git-credential",
+                      "--task", short, "--repository-id", "1001", "get"]
+            done = subprocess.run(helper, input="protocol=https\nhost=github.com\n", capture_output=True, text=True,
+                                  timeout=900)
+            handed = done.stdout.partition("password=")[2].strip()
+            check("git_receives_a_new_token_when_it_asks", "username=x-access-token" in done.stdout and len(handed) > 10)
+            done = subprocess.run(helper, input="protocol=https\nhost=example.com\n", capture_output=True, text=True,
+                                  timeout=900)
+            check("another_host_receives_no_token", done.returncode == 0 and not done.stdout, done)
+            logs = subprocess.run(["docker", "logs", f"cap-live-{name}-broker"], capture_output=True, text=True)
+            audit = subprocess.run(["docker", "run", "--rm", "--network", "none", "--user", "0", "--volume",
+                                    f"cap-live-{name}-audit:/vol:ro", f"cap-live-{name}:local", "cat", "/vol/audit.jsonl"],
+                                   capture_output=True, text=True)
+            check("delivery_is_recorded_without_the_token",
+                  '"delivered"' in audit.stdout and bool(handed) and handed not in audit.stdout + logs.stdout)
+            done = cap("token", "--task", issues, "--repository-id", "1001", "--", sys.executable, "-c", probe)
+            check("a_read_task_receives_no_token", "operation_not_granted" in done.stderr and not done.stdout, done)
+            cap("revoke", short)
+            done = cap("token", "--task", short, "--repository-id", "1001", "--", sys.executable, "-c", probe)
+            check("a_revoked_task_receives_no_token", "task_revoked" in done.stderr and not done.stdout, done)
             done = cap("grant", "--repository-id", "1001")
             second = done.stdout.strip()
             done = cap("revoke", second)
@@ -406,6 +432,9 @@ def main():
             done = subprocess.run([sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name, "secret",
                                    "set", "demo", "API_KEY"], input="x", capture_output=True, text=True, timeout=300)
             check("pilot_has_no_secret_store", done.returncode != 0 and "no secret store" in done.stderr)
+            done = cap("grant", "--repository-id", "1001", "--token", "contents:read")
+            check("pilot_without_the_option_delivers_no_token",
+                  done.returncode != 0 and "does not deliver tokens" in done.stderr, done)
         finally:
             cap("destroy", "--yes")
     left = subprocess.run(["docker", "volume", "ls", "--quiet", "--filter", f"name=cap-live-{name}"],

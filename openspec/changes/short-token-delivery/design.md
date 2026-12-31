@@ -36,7 +36,9 @@ long-running services; rejected, a token on disk outlives the control this adds.
 - A holder of the client identity and task id can obtain tokens until the task is revoked or the identity disabled.
 - One App key in an instance that also holds every project's secrets widens what losing that instance means.
 
-## Open Questions
+## Decisions taken
 
-Owner decisions before implementation: which programs would use it (if none can renew, stop here); which permissions,
-and whether writes at all; which instance holds the App key.
+The owner asked to build it and to make it usable now. Real use: a pilot created with `init --token-delivery`, read
+permissions only, owner-run; the rule takes effect only when the owner integrates it. Enrolling an App into an
+existing instance was dropped: the custody root token is revoked at enrollment, so a new pilot is simpler and safer.
+Still unmeasured: no program of the owner renews a token today.

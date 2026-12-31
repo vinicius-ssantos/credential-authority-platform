@@ -1,4 +1,4 @@
-"""Typed proxy broker. The provider token never leaves this process."""
+"""Typed proxy broker. A provider token leaves this process only through `token.issue`."""
 import json
 import os
 import ssl
@@ -51,13 +51,15 @@ def scope_matches(issued, permissions, repository_id):
 
 
 class Broker:
-    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path, databases=None, secrets=None):
+    def __init__(self, registry_path, policy_path, state, signer, provider, containment_path, databases=None, secrets=None,
+                 token_delivery=False):
         self.registry_path, self.policy_path, self.state = registry_path, policy_path, state
         self.signer, self.provider = signer, provider
         self.containment_path = Path(containment_path)
         self.limiter, self.denials = Limiter(), Limiter()
         self.databases = databases or {}
         self.secrets = secrets
+        self.token_delivery = token_delivery
 
     def rate_limit(self):
         try:
@@ -116,6 +118,8 @@ class Broker:
             run = self.query if "database" in request else self.execute
             if request["operation"] == policy.SECRET_OPERATION:
                 run = self.deliver
+            if request["operation"] == policy.TOKEN_OPERATION:
+                run = self.issue_token
             return 200, run(correlation, principal, claims["task"], request, permissions)
         except Deny as denial:
             recorded, first = self.denials.admit(identity.thumbprint(peer), DENIALS_RECORDED_PER_MINUTE,
@@ -136,7 +140,8 @@ class Broker:
         if any(t["id"] == task and t["revoked"] for t in registry.load_policy(self.policy_path)["tasks"]):
             raise Deny("task_revoked")
 
-    def execute(self, correlation, principal, task, request, permissions):
+    def issue(self, correlation, principal, task, request, permissions):
+        """One installation token with its lease. An outcome that may have created one is never retried."""
         grant = {"event": "grant", "grant_id": correlation, "principal": principal, "task": task,
                  "repository_id": request["repository_id"]}
 
@@ -159,6 +164,10 @@ class Broker:
         if not isinstance(token, str):
             mark("unknown")
             raise Deny("issuance_outcome_unknown", 502)
+        return mark, token, issued, assumed
+
+    def execute(self, correlation, principal, task, request, permissions):
+        mark, token, issued, assumed = self.issue(correlation, principal, task, request, permissions)
         result, problem, revocation = None, None, None
         try:
             mark("issued", not_after=expiry_bound(issued, assumed))
@@ -182,6 +191,28 @@ class Broker:
         if problem:
             raise problem
         return {"decision": "allow", "correlation_id": correlation, "result": result, "grant_state": revocation}
+
+    def issue_token(self, correlation, principal, task, request, permissions):
+        """Hand a program a token the provider expires by itself. A token that is not delivered is revoked."""
+        if not self.token_delivery:
+            raise Deny("token_delivery_disabled")
+        mark, token, issued, assumed = self.issue(correlation, principal, task, request, permissions)
+        delivered = False
+        try:
+            mark("issued", not_after=expiry_bound(issued, assumed))
+            if not scope_matches(issued, permissions, request["repository_id"]):
+                raise Deny("provider_scope_mismatch", 502)
+            if self.contained(principal):
+                raise Deny("principal_contained")
+            self.require_not_revoked(task)
+            # Recorded before the answer, without the token. From here it can only expire by time.
+            mark("delivered", permissions=permissions, expires_at=issued["expires_at"])
+            delivered = True
+        finally:
+            if not delivered:
+                mark(self.revoke(token, request))
+        return {"decision": "allow", "correlation_id": correlation, "grant_state": "delivered",
+                "result": {"token": token, "expires_at": issued["expires_at"]}}
 
     def query(self, correlation, principal, task, request, permissions):
         """A database read: a login made for this request, used here, then revoked. It never leaves the broker."""
@@ -360,7 +391,8 @@ def main():
         Provider(os.environ["PROVIDER_URL"], config), "/vol/control/containment.json",
         database.engines("/vol/registry/database.json", os.environ["BAO_URL"],
                          Path("/vol/broker/bao-token").read_text().strip()),
-        vault.Store(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()))
+        vault.Store(os.environ["BAO_URL"], Path("/vol/broker/bao-token").read_text().strip()),
+        config.get("token_delivery") is True)
     try:
         state.require_current()
         broker.recover_open_grants()

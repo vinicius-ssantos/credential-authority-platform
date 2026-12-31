@@ -17,7 +17,7 @@ from cap.policy import CATALOG, apply_change, authorize, parse_request, used, va
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
-from cap import recovery, relay  # noqa: E402
+from cap import policy, recovery, relay  # noqa: E402
 
 # The broker's handling is tested without its signing libraries, which the CI job of these tests does not install.
 _CRYPTO = "cryptography.hazmat.primitives"
@@ -199,6 +199,75 @@ class FloodAndRevocationTest(unittest.TestCase):
             with self.assertRaises(Deny):
                 self.broker.deliver("c", "remote", "t", {"project": "p", "names": ["A"]}, {})
         self.state.record.assert_not_called()
+
+
+class TokenDeliveryTest(unittest.TestCase):
+    TASK = {"id": "t", "principal": "a", "project": "p", "environment": "lab", "operations": ["token.issue"],
+            "repository_ids": [1], "token_permissions": ["contents:read"], "expires_at": 100, "max_operations": 1,
+            "revoked": False}
+    REQUEST = {"operation": "token.issue", "repository_id": 1}
+
+    def test_the_task_fixes_the_permissions(self):
+        self.assertTrue(policy.valid_task(self.TASK))
+        for wrong in (["contents:write"], [], ["contents:read", "administration:read"], "contents:read"):
+            with self.subTest(wrong=wrong):
+                self.assertFalse(policy.valid_task(dict(self.TASK, token_permissions=wrong)))
+        self.assertFalse(policy.valid_task(dict(self.TASK, operations=["repo.read_metadata"])))
+        binding = {"subject": "a", "project": "p", "environment": "lab"}
+        self.assertEqual(authorize({"tasks": [self.TASK]}, binding, "t", self.REQUEST, 0, 0),
+                         {"contents": "read", "metadata": "read"})
+        with self.assertRaises(Deny):
+            policy.parse_request(dict(self.REQUEST, permissions={"contents": "write"}))
+
+    def make(self, enabled=True, scope=True):
+        self.state, provider = mock.Mock(), mock.Mock()
+        provider.issue.return_value = (201, {"token": "synthetic-token", "expires_at": "2000-01-01T00:00:00Z",
+                                             "permissions": {"contents": "read" if scope else "write"},
+                                             "repositories": [{"id": 1}]})
+        provider.revoke.return_value = (204, {})
+        provider.read.return_value = (401, {})
+        made = broker.Broker("r", "p", self.state, mock.Mock(), provider, "c", token_delivery=enabled)
+        made.contained = lambda principal: False
+        made.require_not_revoked = lambda task: None
+        return made, provider
+
+    def issue(self, made):
+        return made.issue_token("c", "a", "t", self.REQUEST, {"contents": "read"})
+
+    def states(self):
+        return [c.args[0]["state"] for c in self.state.record.call_args_list]
+
+    def test_a_delivery_is_recorded_without_the_token(self):
+        made, provider = self.make()
+        self.assertEqual(self.issue(made)["result"]["token"], "synthetic-token")
+        self.assertEqual(self.states(), ["requested", "issued", "delivered"])
+        self.assertNotIn("synthetic-token", str(self.state.record.call_args_list))
+        provider.revoke.assert_not_called()
+
+    def test_a_wider_token_is_revoked_and_not_delivered(self):
+        made, provider = self.make(scope=False)
+        with self.assertRaises(Deny):
+            self.issue(made)
+        provider.revoke.assert_called()
+        self.assertNotIn("delivered", self.states())
+
+    def test_a_token_that_cannot_be_recorded_is_revoked(self):
+        made, provider = self.make()
+
+        def record(event):
+            if event["state"] == "delivered":
+                raise Deny("state_unavailable", 503)
+
+        self.state.record.side_effect = record
+        with self.assertRaises(Deny):
+            self.issue(made)
+        provider.revoke.assert_called()
+
+    def test_an_instance_without_the_option_issues_nothing(self):
+        made, provider = self.make(enabled=False)
+        with self.assertRaises(Deny):
+            self.issue(made)
+        provider.issue.assert_not_called()
 
 
 class RelayDeadlineTest(unittest.TestCase):

@@ -30,3 +30,11 @@ CAP SHALL record the delivery before answering and SHALL NOT write the token to 
 #### Scenario: Revoked task
 - **WHEN** the owner revokes the task after a delivery
 - **THEN** no new token is issued, and the delivered one is reported as expiring by time, not as revoked
+
+### Requirement: Real delivery is opted into by the owner
+An instance with a real GitHub App SHALL NOT deliver tokens unless the owner created it for that, under
+`docs/security/pilot-real-use.md`, and SHALL deliver read permissions only.
+
+#### Scenario: Pilot without the option
+- **WHEN** a token task is granted on a pilot created without token delivery
+- **THEN** it is refused
