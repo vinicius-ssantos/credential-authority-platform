@@ -77,12 +77,19 @@ class DoorTest(unittest.TestCase):
                              "params": {"name": "run_action", "arguments": {"name": "web"}}}),
                  json.dumps({"method": "notifications/initialized"}), "not json", ""]
         out = io.StringIO()
-        door.serve_stdio(self.config, lines, out)
+        door.serve_stdio(self.config, io.StringIO("\n".join(lines)), out)
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual(len(replies), 2)
         self.assertNotIn("synthetic-value-77", out.getvalue())
         self.assertFalse(replies[0]["result"]["isError"])
         self.assertEqual(replies[1]["error"]["code"], -32700)
+
+    def test_a_line_over_the_limit_is_refused_whole(self):
+        lines = io.StringIO("x" * (door.MAX_BODY * 3) + "\n" + json.dumps({"id": 1, "method": "ping"}) + "\n")
+        out = io.StringIO()
+        door.serve_stdio(self.config, lines, out)
+        replies = [json.loads(line) for line in out.getvalue().splitlines()]
+        self.assertEqual([-32700, None], [r.get("error", {}).get("code") for r in replies])
 
     def test_a_weak_token_is_refused(self):
         path = self.config.parent / "token"

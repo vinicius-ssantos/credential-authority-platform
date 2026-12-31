@@ -85,6 +85,14 @@ class Skip(Exception):
     """Why this Secret was not migrated. Never holds a value."""
 
 
+def same(declared, namespace, secret):
+    """`a-b/c` and `a/b-c` make the same action name: refuse to treat one Secret as the other."""
+    command = declared["command"]
+    held = [command[command.index(flag) + 1] for flag in ("--namespace", "--secret")]
+    if held != [namespace, f"cap-{secret}"]:
+        raise Skip(f"its name is taken by {held[0]}/{held[1].removeprefix('cap-')}")
+
+
 class Migration:
     def __init__(self, state, instance, kubectl, run=subprocess.run, perform=executor.perform):
         self.state, self.run, self.perform = Path(state), run, perform
@@ -122,6 +130,7 @@ class Migration:
             raise Skip("its name is too long or not usable as a project")
         config = self.actions()
         if action in config["actions"]:
+            same(config["actions"][action], namespace, secret)
             raise Skip("already migrated")
         if self.days() < 1:
             raise Skip("the authorization ended")
@@ -183,6 +192,7 @@ class Migration:
         declared = config["actions"].get(action)
         if not declared:
             raise Skip("not migrated: run it first")
+        same(declared, namespace, secret)
         command = declared["command"]
         keys = [command[i + 1].partition("=") for i, part in enumerate(command) if part == "--key"]
         names = {data_key or name: name for name, _, data_key in keys}
