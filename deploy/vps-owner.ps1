@@ -3,6 +3,7 @@
 #   vps-owner.ps1 -Set NAME  asks you to copy the value, then stores it in CAP
 #   vps-owner.ps1 -Rotate NAMESPACE/SECRET -Entry NAME
 #                            new value of a migrated Secret: stored, copied, its services restarted
+#   vps-owner.ps1 -Renew     new grants for the declared actions (they last at most 90 days)
 #   vps-owner.ps1 -Unlock    after a VPS reboot: asks you to copy the share
 #   vps-owner.ps1 -Backup    asks you to copy the share: brings a backup of CAP to this PC
 #   vps-owner.ps1 -Reset     destroy the instance and its files
@@ -10,6 +11,7 @@ param(
     [string]$Set,
     [string]$Rotate,
     [string]$Entry,
+    [switch]$Renew,
     [switch]$Unlock,
     [switch]$Backup,
     [string]$BackupDir = "$env:USERPROFILE\cap-backups",
@@ -71,6 +73,11 @@ if ($Set) {
     $OutputEncoding = New-Object System.Text.UTF8Encoding $false
     $value | & $Ssh @o $Server "tr -d '\r\n' | ~/cap-vps/venv/bin/python -B ~/cap-app/deploy/migrate.py rotate $Rotate $Entry"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Not rotated. Read the message above." }
+    Write-Host "Now back up: run -Backup."
+} elseif ($Renew) {
+    if ((Send-Code "test -e ~/cap-vps/instance") -ne 0) { Stop-Here "Could not send the code." }
+    & $Ssh @o $Server "~/cap-vps/venv/bin/python -B ~/cap-app/deploy/migrate.py renew"
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Not renewed. Read the message above. Is CAP unlocked?" }
     Write-Host "Now back up: run -Backup."
 } elseif ($Unlock) {
     Send-Share | & $Ssh @o $Server "umask 077; tr -d '\r\n' > ~/cap-vps/share && bash ~/cap-app/deploy/vps-owner.sh unlock"

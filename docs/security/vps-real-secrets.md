@@ -3,7 +3,8 @@
 **Takes effect only if the owner integrates the pull request that adds this file.** It is a risk acceptance by
 the sole operator, not a qualification and not an independent or human review.
 
-**Ends 2027-01-31**, unless the owner records a new decision.
+**Ends 2027-06-30** (renewed from 2027-01-31; it takes effect when the owner integrates this date), unless the owner
+records a new decision. Grants last at most 90 days: `vps-owner.ps1 -Renew`, the owner's alone, issues new ones.
 
 ## Stage A: rehearsal with synthetic data (allowed)
 
@@ -35,7 +36,7 @@ An agent may also prove `deploy/k8s_secret.py` on the VPS's k3s, with synthetic 
 
 **The owner alone** runs `init`, `start`, `secret`, `grant`, `revoke`, `backup` and `restore` on one instance
 named `vps`, types the two values, keeps the unseal share and unseals after each restart. A standing delegation,
-if any, is bounded per day and ends by 2027-01-31. The API key stays the current one: it is not rotated here.
+if any, is bounded per day and ends by 2027-06-30. The API key stays the current one: it is not rotated here.
 
 **An agent may:**
 

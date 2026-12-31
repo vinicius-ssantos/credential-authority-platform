@@ -3,7 +3,7 @@
 **Takes effect only if the owner integrates the pull request that adds this file.** It is a risk acceptance by
 the sole operator, not a qualification and not an independent or human review.
 
-**Ends 2027-01-31.** After that date the instance is destroyed with its backups, unless the owner records a new
+**Ends 2027-06-30** (owner decision: it takes effect when the owner integrates this date). After that date the instance is destroyed with its backups, unless the owner records a new
 decision. The values the project needs stay where the owner keeps them outside CAP.
 
 ## Allowed

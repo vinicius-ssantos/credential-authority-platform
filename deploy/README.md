@@ -217,7 +217,7 @@ python deploy/cap.py restore ../cap-backup.tar --share-file ../cap-unseal-share
 
 ## The pilot with a real GitHub App (owner only)
 
-Read [the pilot's scope](../docs/security/pilot-real-use.md) first. It ends on 2027-01-31; after that the tool
+Read [the pilot's scope](../docs/security/pilot-real-use.md) first. It ends on 2027-06-30; after that the tool
 refuses `init`, `start`, `grant` and `restore`. No agent runs these steps or sees the files.
 
 1. Rehearse once with the synthetic steps above, then `destroy --yes` that instance.

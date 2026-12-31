@@ -67,5 +67,11 @@ out=$(printf '%s\n' "$new" | migrate rotate demo/app API_TOKEN); echo "$out"
 echo "$out" | grep -q "restarted: deployment/svc" && ! echo "$out" | grep -q "$new" && ok "a new value restarts its service, unprinted" || no "rotate"
 [ "$(python3 -c 'import base64,json,sys;print(base64.b64decode(json.load(open(sys.argv[1]))["data"]["API_TOKEN"]).decode())' "$D/cluster/demo.cap-app.json")" = "$new" ] && ok "the copy holds the new value" || no "copy"
 grep -q "status deployment/svc" "$D/rollouts" && ok "it waits for the service" || no "wait"
+old=$(grep -o 'task-[0-9a-f]*' "$D/state/actions.json" | sort | tr '\n' ' ')
+out=$(migrate renew); echo "$out"
+new_tasks=$(grep -o 'task-[0-9a-f]*' "$D/state/actions.json" | sort | tr '\n' ' ')
+echo "$out" | grep -q "demo-app, demo-files" && [ "$old" != "$new_tasks" ] && ok "renewal issues new grants" || no "renew"
+printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"run_action","arguments":{"name":"demo-app"}}}\n' |
+  "$D/venv/bin/python" -B "$REPO/deploy/door.py" --config "$D/state/actions.json" --stdio | grep -q '\\"done\\"' && ok "the action runs with the new grant" || no "renewed door"
 cap stop >/dev/null 2>&1
 migrate run demo/binary >/dev/null; [ $? = 1 ] && ok "nothing migrates while stopped" || no "stopped"

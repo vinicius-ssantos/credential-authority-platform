@@ -4,6 +4,7 @@
     migrate.py plan                          the Secrets the workloads use, names only
     migrate.py run NAMESPACE/SECRET [...]    or: run all
     migrate.py rotate NAMESPACE/SECRET ENTRY  owner only: a new value, read from standard input
+    migrate.py renew                         owner only: new grants for the declared actions
 
 Runs on the cluster's host (docs/security/vps-real-secrets.md, stage C). For each Secret it stores the entries in
 CAP, grants their delivery, declares an action that writes them to a Secret named cap-SECRET, runs it and checks
@@ -28,7 +29,7 @@ sys.path.insert(0, str(HERE))
 import executor  # noqa: E402  (puts lab/ on the path)
 from cap import vault  # noqa: E402
 
-ENDS = "2027-01-31"  # The authorization. A grant never outlives it.
+ENDS = "2027-06-30"  # The authorization. A grant never outlives it.
 PER_DAY = 10
 EXCLUDED_NAMESPACES = {"kube-system", "kube-public", "kube-node-lease"}
 
@@ -160,6 +161,22 @@ class Migration:
         self.save(config)
         return len(mapping)
 
+    def renew(self):
+        """A new grant for each declared action, then the old one is revoked. A grant lasts at most 90 days."""
+        if self.days() < 1:
+            raise Skip("the authorization ended")
+        config = self.actions()
+        renewed = []
+        for action, declared in sorted(config["actions"].items()):
+            manifest = self.state / declared["manifest"]
+            task = self.call(self.cap + ["grant", "--secrets-from", str(manifest), "--remote", "--days",
+                                         str(self.days()), "--per-day", str(PER_DAY)], step=f"granting {action}").strip()
+            old, declared["task"] = declared["task"], task
+            self.save(config)  # Before revoking: the action is never left naming a revoked grant.
+            self.call(self.cap + ["revoke", old], step=f"revoking the old grant of {action}")
+            renewed.append(action)
+        return renewed
+
     def rotate(self, namespace, secret, entry, value):
         action = f"{namespace}-{secret}"
         config = self.actions()
@@ -193,7 +210,7 @@ def main(argv=None):
     parser.add_argument("--state", default=str(Path.home() / "cap-vps"))
     parser.add_argument("--name", default="vps")
     parser.add_argument("--kubectl", default="sudo -n k3s kubectl")
-    parser.add_argument("command", choices=("plan", "run", "rotate"))
+    parser.add_argument("command", choices=("plan", "run", "rotate", "renew"))
     parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET or all; rotate: NAMESPACE/SECRET ENTRY")
     args = parser.parse_args(argv)
     # vps-owner.sh leaves a docker stand-in here where docker needs sudo.
@@ -212,6 +229,14 @@ def main(argv=None):
             print(f"{args.targets[0]}: NOT rotated: {type(problem).__name__}")
             return 1
         print(f"{args.targets[0]}: {args.targets[1]} changed; restarted: {', '.join(restarted) or 'nothing'}")
+        return 0
+    if args.command == "renew":
+        try:
+            renewed = migration.renew()
+        except Skip as why:
+            print(f"NOT all renewed: {why}")
+            return 1
+        print(f"renewed for {migration.days()} days: {', '.join(renewed) or 'nothing'}")
         return 0
     found = migration.plan()
     if args.command == "plan":

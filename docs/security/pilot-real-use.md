@@ -3,7 +3,7 @@
 **Takes effect only if the owner integrates the pull request that adds this file.** It is a risk acceptance by
 the sole operator, not a qualification and not an independent or human review.
 
-**Ends 2027-01-31.** After that date the instance is destroyed and the key deleted at GitHub, unless the owner
+**Ends 2027-06-30** (owner decision: it takes effect when the owner integrates this date). After that date the instance is destroyed and the key deleted at GitHub, unless the owner
 records a new decision.
 
 ## Allowed
