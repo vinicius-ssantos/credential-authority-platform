@@ -147,3 +147,13 @@ Still on the original Secrets, on purpose: `ke-grants` and `ao-grant` (other scr
 them does not reach the CAP copy. The original Secrets were not deleted.
 
 NOT_TESTED: the job each repointed service does beyond starting, except the gateway call above.
+
+## First rotation of a migrated value (2026-12-31 UTC, code at 4e92fca)
+
+The owner ran `vps-owner.ps1 -Rotate mcp/m8-gateway-canary-secrets -Entry GATEWAY_METRICS_TOKEN` with a random
+value generated into the clipboard. It reported the value changed and `m8-gateway-canary` and `m8-metrics-probe`
+restarted. Both pods were ready with no restarts, Prometheus kept scraping the gateway with the new token, and the
+public gateway was ready. The owner then backed up the instance.
+
+The original Secret keeps the old value: pointing the probe or the gateway back at it restores the old token.
+NOT_TESTED: rotating a value that must also change outside the cluster.

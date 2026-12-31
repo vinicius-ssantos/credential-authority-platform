@@ -5,4 +5,4 @@
 - [x] 1.4 Run on the VPS and back up (2026-12-30)
 - [x] 1.5 Repoint the services; the owner integrates and deploys (all but ke-grants, ao-grant, gateway Redis)
 - [x] 1.6 `rotate`: tool, owner script, unit test, rehearsal
-- [ ] 1.7 The owner integrates and rotates one real value
+- [x] 1.7 The owner integrates and rotates one real value (2026-12-31)
