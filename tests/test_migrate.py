@@ -41,6 +41,17 @@ class MigrateTest(unittest.TestCase):
             with self.assertRaisesRegex(migrate.Skip, "already"):
                 migration.migrate("n", "s")
 
+    def test_two_secrets_with_one_action_name_are_not_confused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            migration = self.build(directory)
+            migration.run = lambda command, input=None, **kwargs: SimpleNamespace(
+                returncode=0, stdout=json.dumps(SECRET) if "get" in command else "task-1\n")
+            migration.migrate("a-b", "c")
+            for call in (lambda: migration.migrate("a", "b-c"),
+                         lambda: migration.rotate("a", "b-c", "users.acl", "synthetic-new-88")):
+                with self.assertRaisesRegex(migrate.Skip, "taken by a-b/c"):
+                    call()
+
     def test_a_different_copy_revokes_the_grant_and_declares_nothing(self):
         for trouble in ({"copy": {"data": {}}}, {"status": "failed"}):
             with tempfile.TemporaryDirectory() as directory:

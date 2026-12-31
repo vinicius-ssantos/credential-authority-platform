@@ -27,6 +27,11 @@ $sshLine = "$Ssh -i `"$Key`" -o IdentitiesOnly=yes -o ConnectTimeout=10 $Server"
 # Send this checkout's committed code. The VPS needs no GitHub credential.
 function Send-Code($check) {
     $repo = Split-Path $PSScriptRoot -Parent
+    # Only what is already merged runs with your values: a local commit is refused.
+    git -C $repo fetch -q https://github.com/vinicius-ssantos/credential-authority-platform.git main
+    if ($LASTEXITCODE -ne 0) { Stop-Here "Could not check the code against main. Nothing was sent." }
+    git -C $repo merge-base --is-ancestor HEAD FETCH_HEAD
+    if ($LASTEXITCODE -ne 0) { Stop-Here "This checkout has commits that are not in main. Run: git switch main; git pull" }
     $tar = Join-Path ([IO.Path]::GetTempPath()) "cap-app-$PID.tar"
     git -C $repo -c core.autocrlf=false archive --format=tar -o $tar HEAD
     if ($LASTEXITCODE -ne 0) { Stop-Here "Could not pack the code." }

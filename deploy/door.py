@@ -108,11 +108,16 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve_stdio(config_file, lines, out):
     """One JSON-RPC message a line, one reply a line."""
-    for line in lines:
+    # Read at most MAX_BODY at a time: a client cannot make the door hold an endless line.
+    for line in iter(lambda: lines.readline(MAX_BODY + 1), ""):
+        long = len(line) > MAX_BODY
+        part = line
+        while part and not part.endswith("\n") and long:
+            part = lines.readline(MAX_BODY)
         if not line.strip():
             continue
         try:
-            if len(line) > MAX_BODY:
+            if long:
                 raise ValueError
             message = json.loads(line)
         except ValueError:
