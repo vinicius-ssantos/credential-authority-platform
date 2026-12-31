@@ -26,12 +26,15 @@ namespace = args[args.index("--namespace") + 1] if "--namespace" in args else No
 if "apply" in args:
     body = json.load(sys.stdin)
     (root / f"{body['metadata']['namespace']}.{body['metadata']['name']}.json").write_text(json.dumps(body))
+elif "rollout" in args:
+    with (root.parent / "rollouts").open("a") as log:
+        log.write(" ".join(args[args.index("rollout") + 1:][:2]) + "\n")
 elif "secret" in args:
     print((root / f"{namespace}.{args[args.index('secret') + 1]}.json").read_text())
 else:
-    names = ["app", "files", "binary"]
-    print(json.dumps({"items": [{"metadata": {"namespace": "demo"}, "spec": {"template": {"spec": {
-        "containers": [], "volumes": [{"secret": {"secretName": n}} for n in names]}}}}]}))
+    names = ["app", "files", "binary", "cap-app"]
+    print(json.dumps({"items": [{"kind": "Deployment", "metadata": {"namespace": "demo", "name": "svc"},
+        "spec": {"template": {"spec": {"containers": [], "volumes": [{"secret": {"secretName": n}} for n in names]}}}}]}))
 PY
 python3 - "$D/cluster" <<'PY'
 import base64, json, secrets, sys
@@ -59,5 +62,10 @@ echo "$out" | grep -q "synthetic" && no "a value was printed" || ok "no value pr
 migrate run demo/app | grep -q "already migrated" && ok "a second run changes nothing" || no "second run"
 printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"run_action","arguments":{"name":"demo-app"}}}\n' |
   "$D/venv/bin/python" -B "$REPO/deploy/door.py" --config "$D/state/actions.json" --stdio | grep -q '\\"done\\"' && ok "the door runs the new action" || no "door"
+new="synthetic-rotated-$RANDOM$RANDOM"
+out=$(printf '%s\n' "$new" | migrate rotate demo/app API_TOKEN); echo "$out"
+echo "$out" | grep -q "restarted: deployment/svc" && ! echo "$out" | grep -q "$new" && ok "a new value restarts its service, unprinted" || no "rotate"
+[ "$(python3 -c 'import base64,json,sys;print(base64.b64decode(json.load(open(sys.argv[1]))["data"]["API_TOKEN"]).decode())' "$D/cluster/demo.cap-app.json")" = "$new" ] && ok "the copy holds the new value" || no "copy"
+grep -q "status deployment/svc" "$D/rollouts" && ok "it waits for the service" || no "wait"
 cap stop >/dev/null 2>&1
 migrate run demo/binary >/dev/null; [ $? = 1 ] && ok "nothing migrates while stopped" || no "stopped"

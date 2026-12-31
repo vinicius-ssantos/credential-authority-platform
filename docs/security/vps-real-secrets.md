@@ -70,6 +70,12 @@ outside `kube-system`, `kube-public` and `kube-node-lease`, and not already `cap
 - prepare, in the repository where a service is declared, the change that points it at `cap-NAME`. The owner
   integrates and deploys it.
 
+**Changing a migrated value** is the owner's alone: `vps-owner.ps1 -Rotate NAMESPACE/SECRET -Entry NAME` reads
+the value the owner copied, stores it in CAP, writes the copy, restarts the services that name the copy and waits
+for them. No agent runs it. The original Secret keeps the old value, so pointing a service back after a rotation
+restores the old value. What must also change outside the cluster, such as a database password or a token at its
+issuer, the owner changes there.
+
 **An agent may not** show, print, copy or keep a value by any other means, run a changed copy of the tool, grant
 anything else, change or delete an original Secret, or restart or repoint a workload itself.
 

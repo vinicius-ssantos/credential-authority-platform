@@ -58,6 +58,33 @@ class MigrateTest(unittest.TestCase):
                     self.build(directory, source=source).migrate("n", "s")
                 self.assertEqual(len(self.calls), 1)
 
+    def test_rotation_updates_the_copy_and_restarts_who_names_it(self):
+        new = "synthetic-new-88"
+        with tempfile.TemporaryDirectory() as directory:
+            migration = self.build(directory)
+            migration.migrate("n", "s")
+            user = {"kind": "Deployment", "metadata": {"namespace": "n", "name": "app"}, "spec": {"template": {"spec": {
+                "containers": [], "volumes": [{"secret": {"secretName": "cap-s"}}]}}}}
+            stored = {"data": {"users.acl": base64.b64encode(new.encode()).decode()}}
+
+            def run(command, input=None, **kwargs):
+                self.calls.append((command, input))
+                out = stored if "secret" in command and "get" in command else {"items": [user]}
+                return SimpleNamespace(returncode=0, stdout=json.dumps(out))
+
+            migration.run = run
+            self.assertEqual(migration.rotate("n", "s", "users.acl", new), ["deployment/app"])
+            self.assertNotIn(new, json.dumps([c for c, _ in self.calls]))
+            self.assertIn((migration.cap + ["secret", "set", "n-s", "users_acl"], new), self.calls)
+            self.assertIn("restart", [part for c, _ in self.calls for part in c])
+            with self.assertRaisesRegex(migrate.Skip, "users.acl"):
+                migration.rotate("n", "s", "other", new)
+            self.calls.clear()
+            stored["data"] = {}
+            with self.assertRaisesRegex(migrate.Skip, "no service was restarted"):
+                migration.rotate("n", "s", "users.acl", new)
+            self.assertNotIn("restart", [part for c, _ in self.calls for part in c])
+
     def test_only_what_workloads_name_outside_system_namespaces(self):
         def workload(namespace, name):
             return {"metadata": {"namespace": namespace}, "spec": {"template": {"spec": {
