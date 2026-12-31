@@ -27,7 +27,7 @@ measured again. The other lab programs run in CI on each commit.
 | Measured RPO | Not met: it is the time since the last backup, and nothing schedules one |
 | Runbooks | The owner commands in `deploy/README.md`; a whole recovery on a new machine was never timed |
 | Signed evidence | Not met: nothing signs it. It needs a key only the owner holds, or an owner decision to let CI sign |
-| Independent adversarial review | **Not met.** The reviews so far are automated, by agents. They are not independent or human review |
+| Automated adversarial review | Partly: the door, executor and migration tool (commit ed9bbf5), findings fixed or recorded. Broker, policy and custody were not reviewed. Independent review is not required (`cap-independent-admission`) and none happened |
 | Dependency #25 (M11-02) and the other listed ones | #25 is open |
 
 ## Residual risks of the real use
