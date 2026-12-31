@@ -186,6 +186,21 @@ class Instance(Lab):
             raise SystemExit(f"cap: refused: {reply.get('refused')}")
         return reply
 
+    def checkpoint(self):
+        """Remember the head of the delivery log where the broker cannot write: earlier entries cannot change."""
+        try:
+            self.one_shot("checkpoint", module="cap.recovery", mounts=[("audit", "ro"), ("control", "rw")])
+        except SystemExit:
+            raise SystemExit("cap: checkpoint refused: the delivery log does not verify or lost what was seen") from None
+
+    def revoke_all(self):
+        """Revoke every task that is still usable and return their ids."""
+        listed = json.loads(self.one_shot("overview", mounts=[("registry", "ro"), ("audit", "ro")]))["tasks"]
+        live = [t["id"] for t in listed if not t["revoked"] and t["expires_at"] > time.time()]
+        for task in live:
+            self.change({"action": "revoke_task", "task_id": task})
+        return live
+
     def secret(self, action, project, name=None, value=None, values=None):
         if self.enrolled_config().get("pilot"):
             raise SystemExit("cap: the pilot has no secret store")
@@ -233,6 +248,7 @@ class Instance(Lab):
                 "expires_at": expires, "max_operations": 0 if per_day else budget,
                 **({"per_day": per_day} if per_day else {})}
         self.change({"action": "grant_task", "task": task})
+        self.checkpoint()
         return task["id"]
 
     def deliver(self, task, project, names):
@@ -279,10 +295,11 @@ class Instance(Lab):
     def backup(self, file):
         file = outside_repository(file)
         self.stop()
+        self.checkpoint()  # Refuses, and writes no backup, if the log no longer holds what was seen.
         with create_private(file) as stream:
             self.archive("ro", stream)
 
-    def restore(self, file, share_file):
+    def restore(self, file, share_file, keep_grants=False):
         """Onto a machine or name with no instance. The custody server gets fresh TLS files."""
         if self.exists("volume", "bao"):
             raise SystemExit("this instance already exists; destroy it first")
@@ -298,6 +315,11 @@ class Instance(Lab):
                    "python", "-c", write, stdin=authority)
             self.services()
             self.start(share_file)
+            # A backup knows nothing of what was revoked or deleted after it.
+            revoked = [] if keep_grants else self.revoke_all()
+        print("cap: restored. Secrets deleted or changed after this backup are back as they were.", file=sys.stderr)
+        print("cap: grants of the backup are still valid: revoke the ones you revoked later." if keep_grants else
+              f"cap: revoked {len(revoked)} task(s) of the backup; grant again what you still need.", file=sys.stderr)
 
     def destroy(self):
         for part in ("relay", "broker", "provider", "bao", "deploy", "tool", "agent"):
@@ -394,6 +416,8 @@ def main(argv=None):
     restore = commands.add_parser("restore")
     restore.add_argument("file")
     restore.add_argument("--share-file", required=True)
+    restore.add_argument("--keep-grants", action="store_true",
+                         help="keep the backup's grants usable; by default they are all revoked")
     commands.add_parser("destroy").add_argument("--yes", action="store_true", required=True)
     args = parser.parse_args(argv)
 
@@ -475,6 +499,7 @@ def main(argv=None):
               file=sys.stderr)
     elif args.command == "revoke":
         instance.change({"action": "revoke_task", "task_id": args.task})
+        instance.checkpoint()
     elif args.command == "read":
         reply = instance.read(args.task, args.repository_id, args.path, args.issues, args.issue)
         print(json.dumps(reply["body"], indent=2))
@@ -482,7 +507,7 @@ def main(argv=None):
     elif args.command == "backup":
         instance.backup(args.file)
     elif args.command == "restore":
-        instance.restore(args.file, args.share_file)
+        instance.restore(args.file, args.share_file, args.keep_grants)
     elif args.command == "destroy":
         instance.destroy()
     return 0

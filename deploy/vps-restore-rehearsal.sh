@@ -45,7 +45,7 @@ ok "backup written ($(du -h backup.tar | cut -f1))"
 cap destroy --yes >/dev/null 2>&1; docker volume ls -q | grep -q "^cap-live-$N-" && { no "destroy"; exit 1; }
 ok "instance destroyed"
 SECONDS=0
-cap restore "$D/backup.tar" --share-file "$D/share" >restore.log 2>&1 || { no "restore: $(tail -3 restore.log)"; exit 1; }
+cap restore "$D/backup.tar" --share-file "$D/share" --keep-grants >restore.log 2>&1 || { no "restore: $(tail -3 restore.log)"; exit 1; }
 ok "restored from the backup in ${SECONDS}s"
 [ "$(got)" = "$want" ] && ok "same value and grant after restore" || { no "delivery after restore: $(tail -2 run.log)"; exit 1; }
 cap stop >/dev/null 2>&1; [ "$(got)" = "$want" ] && no "delivered while stopped" || ok "nothing delivered while stopped"

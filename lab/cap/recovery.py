@@ -33,6 +33,8 @@ def main(argv):
     command = argv[0]
     if command == "checkpoint":
         entries = AUDIT.entries()
+        if not STATE.checkpoint_holds(entries):  # Never bless a log that lost or changed what was seen.
+            raise Deny("quarantine_checkpoint", 503)
         replace("/vol/control/checkpoint", f"{len(entries)} {entries[-1]['hash'] if entries else '-'}")
         print(json.dumps({"checkpoint": len(entries)}))
     elif command in ("contain", "release"):

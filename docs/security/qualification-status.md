@@ -27,7 +27,7 @@ measured again. The other lab programs run in CI on each commit.
 | Measured RPO | Not met: it is the time since the last backup, and nothing schedules one |
 | Runbooks | The owner commands in `deploy/README.md`; a whole recovery on a new machine was never timed |
 | Signed evidence | Not met: nothing signs it. It needs a key only the owner holds, or an owner decision to let CI sign |
-| Automated adversarial review | Partly: the door, executor and migration tool (commit ed9bbf5), findings fixed or recorded. Broker, policy and custody were not reviewed. Independent review is not required (`cap-independent-admission`) and none happened |
+| Automated adversarial review | Door, executor and migration tool (commit ed9bbf5); broker, policy and custody (commit 6220e8f). The two high findings of the second are fixed in code; four lower ones are open (below). Independent review is not required (`cap-independent-admission`) and none happened |
 | Dependency #25 (M11-02) and the other listed ones | #25 is open |
 
 ## Residual risks of the real use
@@ -38,3 +38,15 @@ measured again. The other lab programs run in CI on each commit.
   by any test.
 - Values in `.env` files on the PC remain, by the owner's choice.
 - A Cloudflare token of an unknown login stays active; the owner accepted that on 2026-12-31.
+
+## Open findings of the automated review of 6220e8f
+
+- Medium-high: every admitted bad request is appended to a log that is read whole on each request and never rotated;
+  the holder of the remote certificate can probably exhaust the broker's memory.
+- Medium: no command disables or rotates a leaked remote identity, which lasts 365 days.
+- Low: a request already in flight may finish just after a revocation.
+- Low: slow connections can use up the relay's slots.
+
+On the VPS the broker listens on loopback only. The administration log has no checkpoint. A writer of the delivery
+log who also writes the control volume, or who rewrites only what follows the last checkpoint and also writes the
+state volume, is still not detected.

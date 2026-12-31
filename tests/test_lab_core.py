@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lab"))
 
@@ -14,6 +15,7 @@ from cap.policy import CATALOG, apply_change, authorize, parse_request, used, va
 from cap.limiter import Limiter  # noqa: E402
 from cap.policy import unique_object  # noqa: E402
 from cap.state import State, classify  # noqa: E402
+from cap import recovery  # noqa: E402
 
 DENIED = {"event": "denied", "reason": "synthetic"}
 
@@ -57,6 +59,28 @@ class StateTest(unittest.TestCase):
         self.assertEqual(self.reason(lambda: self.state.record(DENIED)), "quarantine_checkpoint")
         self.assertEqual(self.reason(self.state.reconcile), "quarantine_checkpoint")
         self.assertEqual((self.root / "audit").read_text(), "")
+
+    def test_a_rewritten_chain_of_the_same_length_is_refused(self):
+        self.state.record(accepted("a"))
+        original = (self.root / "audit").read_text()
+        (self.root / "audit").write_text("")
+        self.audit.append(accepted("b"))  # A valid chain with another content.
+        self.assertEqual(self.reason(self.state.require_current), "quarantine_state_mismatch")
+        (self.root / "audit").write_text(original)
+        self.state.require_current()
+
+    def test_the_checkpoint_never_blesses_a_rewritten_log(self):
+        self.state.record(accepted("a"))
+        held = (recovery.AUDIT, recovery.STATE)
+        self.addCleanup(lambda: (setattr(recovery, "AUDIT", held[0]), setattr(recovery, "STATE", held[1])))
+        recovery.AUDIT, recovery.STATE = self.audit, self.state
+        head = self.audit.entries()[-1]["hash"]
+        (self.root / "checkpoint").write_text(f"1 {head}")
+        (self.root / "audit").write_text("")
+        self.audit.append(accepted("b"))
+        with mock.patch.object(recovery, "replace") as written:
+            self.assertEqual(self.reason(lambda: recovery.main(["checkpoint"])), "quarantine_checkpoint")
+        written.assert_not_called()
 
     def test_edited_entry_and_missing_state_are_refused(self):
         self.state.record(accepted("a"))
