@@ -291,6 +291,26 @@ def scenarios(lab):
         lab.check(label, denied(reply, reason), reply)
     lab.check("denials_never_reached_provider", lab.stats()["issued"] == before)
 
+    def verify(task="task-verify", **spec):
+        return lab.call(task=task, request={"operation": "identity.verify"}, **spec)
+
+    before = lab.stats()["issued"]
+    used = {"jti": "verify-replay-0001"}
+    replies = [verify(claims=used)] + [verify() for _ in range(3)]
+    lab.check("verify_answers_without_budget", all(
+        r["status"] == 200 and r["body"]["principal"] == "agent-a" and r["body"]["task_expires_at"] > time.time()
+        and set(r["body"]) == {"decision", "principal", "correlation_id", "task_expires_at"} for r in replies), replies)
+    for label, reply, reason in (
+            ("verify_replay_refused", verify(claims=used), "replayed_assertion"),
+            ("verify_needs_the_operation", verify(task="task-read"), "operation_not_granted"),
+            ("verify_expired_task", verify(task="task-verify-expired"), "task_expired"),
+            ("verify_cross_principal", verify(**{"as": "agent-b"}), "task_not_delegated"),
+            ("verify_unenrolled_key", verify(key="rogue"), "bad_signature"),
+            ("verify_takes_no_target", lab.call(task="task-verify", request={
+                "operation": "identity.verify", "repository_id": 1001}), "invalid_request")):
+        lab.check(label, denied(reply, reason), reply)
+    lab.check("verify_never_reached_provider", lab.stats()["issued"] == before)
+
     first, second = lab.call(task="task-budget"), lab.call(task="task-budget")
     lab.check("policy_budget_enforced", allowed(first) and denied(second, "budget_exhausted"), (first, second))
     before = lab.stats()["issued"]

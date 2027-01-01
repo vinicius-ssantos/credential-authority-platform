@@ -251,7 +251,12 @@ def enroll(pem=None):
         task("task-read", everything), task("task-metadata", ["repo.read_metadata"]),
         task("task-expired", everything, expires=-60), task("task-budget", everything, budget=1),
         task("task-beta", everything, principal="agent-b"),
-        task("task-new", everything, principal="agent-new")] + ([
+        task("task-new", everything, principal="agent-new")] + [
+        dict(task(name, operations, expires=expires, budget=0, principal=principal), repository_ids=[])
+        for name, operations, expires, principal in (
+            ("task-verify", ["identity.verify"], 3600, "agent-a"),
+            ("task-verify-expired", ["identity.verify"], -60, "agent-a"),
+            ("task-verify-beta", ["identity.verify"], 3600, "agent-b"))] + ([
         dict(task(name, ["db.list_items"], budget=budget), repository_ids=[], databases=[target])
         for name, target, budget in (("task-db", "app", 1000), ("task-db-other", "other", 1000),
                                      ("task-db-missing", "reports", 1000))] if database else [])})

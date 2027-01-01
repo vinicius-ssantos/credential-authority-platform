@@ -110,11 +110,18 @@ class Broker:
                 permissions = policy.authorize(
                     rules, binding, claims.get("task"), request,
                     policy.used(rules, claims.get("task"), self.state.audit.entries(), time.time()), time.time())
-                self.state.record({"event": "accepted", "correlation": correlation, "issuer": binding["issuer"],
+                # Its own event: the assertion is consumed, and no budget counts it.
+                verifying = request["operation"] == policy.VERIFY_OPERATION
+                self.state.record({"event": "verified" if verifying else "accepted", "correlation": correlation, "issuer": binding["issuer"],
                                    "jti": claims["jti"], "task": claims["task"], "principal": principal,
                                    "operation": request["operation"], "repository_id": request.get("repository_id"),
                                    **{k: request[k] for k in ("database", "project", "names", "number") if k in request},
                                    "policy_version": rules["version"], "policy_digest": registry.digest(rules)})
+            if verifying:
+                task = next(t for t in rules["tasks"] if t["id"] == claims["task"])
+                # An upper bound only: a revocation or a disable can arrive at any moment before it.
+                return 200, {"decision": "allow", "principal": principal, "correlation_id": correlation,
+                             "task_expires_at": task["expires_at"]}
             run = self.query if "database" in request else self.execute
             if request["operation"] == policy.SECRET_OPERATION:
                 run = self.deliver

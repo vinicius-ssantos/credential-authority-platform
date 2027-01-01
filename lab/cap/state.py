@@ -60,7 +60,7 @@ def audit_lock(path, write=False):
 
 
 def apply(db, entry):
-    if entry["event"] == "accepted":
+    if entry["event"] in ("accepted", "verified"):
         db.execute("INSERT INTO consumed VALUES (?,?,?)", (entry["issuer"], entry["jti"], entry["task"]))
     elif entry["event"] == "grant":
         db.execute("INSERT INTO grants VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
