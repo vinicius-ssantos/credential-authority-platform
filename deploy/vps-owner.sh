@@ -26,6 +26,7 @@ setup|recover)
   [ -x "$PY" ] || python3 -m venv "$D/venv" || die "python venv"
   "$PY" -m pip install --quiet PyJWT==2.15.0 cryptography==50.0.1 || die "pip"
   days=$(( ($(date -d 2027-06-30 +%s) - $(date +%s)) / 86400 )); [ "$days" -ge 1 ] || die "the authorization ended"
+  [ "$days" -le 90 ] || days=90  # A standing grant lasts at most 90 days.
   touch "$D/instance"
   echo "Creating the instance (a few minutes)..."
   cap init --share-file "$D/share" >/dev/null || die "init"
