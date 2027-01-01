@@ -287,3 +287,25 @@ git -c credential.helper= -c "credential.helper=!py -B /path/to/deploy/cap.py --
 - One real content read through the pilot ([evidence](../docs/security/pilot-evidence.md)). Restart, backup, restore,
   revocation and a replaced App key were also run once. NOT_TESTED in general: macOS hosts, weeks of uptime, token renewal over
   days, a reboot of the host.
+
+## A new project
+
+On your computer, with the project's services running:
+
+```powershell
+py deploy\add_project.py ..\my-project
+```
+
+It stores the names in `.env` that look like secrets, keeps an encrypted copy, and empties them from the file only if
+every container receives the same variables through CAP. To be warned when a secret is left in an environment file
+(names only), scan once, then schedule it for every Monday:
+
+```powershell
+py deploy\env_watch.py ..
+```
+
+```powershell
+py deploy\env_watch.py .. --report ..\cap-local\env-report.txt --install
+```
+
+In a new project's Compose file, `${NAME:?start with CAP}` makes it refuse to start without the value.

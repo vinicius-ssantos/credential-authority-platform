@@ -222,6 +222,43 @@ def imported_from_a_file(directory, check, cap, printed):
     source.unlink()
 
 
+def new_project(name, directory, share, check, cap, printed):
+    """A project is moved into CAP: emptied only when its containers receive the same variables."""
+    gpg = Path(directory) / "gpg"  # Stands for gpg, which asks for its passphrase on a terminal.
+    gpg.write_text(f"#!{sys.executable}\nimport shutil,sys\na=sys.argv\nshutil.copy(a[-1],a[a.index('-o')+1])\n")
+    gpg.chmod(0o700)
+    value = "synthetic-" + secrets.token_hex(16)
+    for label, wiring in (("interpolated", "    environment: {APP_TOKEN: \"${APP_TOKEN}\"}\n"),
+                          ("env_file", "    env_file: .env\n")):
+        folder = Path(directory) / f"added-{label.replace('_', '-')}-{name}"
+        folder.mkdir()
+        (folder / "compose.yaml").write_text(
+            f"services:\n  app:\n    image: cap-live-{name}:local\n"
+            f"    command: [python, -c, 'import time; time.sleep(600)']\n{wiring}")
+        before = f"APP_TOKEN={value}\nPORT=80\n"
+        (folder / ".env").write_text(before)
+        subprocess.run(["docker", "compose", "up", "-d"], cwd=folder, capture_output=True, timeout=300)
+        # No terminal, so that the share is read from standard input.
+        done = subprocess.run(
+            [sys.executable, "-B", str(ROOT / "deploy" / "add_project.py"), str(folder), "--name", name, "--local",
+             directory, "--backups", str(Path(directory) / "copies"), "--gpg", str(gpg), "--runner-pattern", "^$"],
+            input=f"y\n{Path(share).read_text()}\n", capture_output=True, text=True, timeout=900,
+            start_new_session=True)
+        printed.append(done)
+        left = (folder / ".env").read_text()
+        received = subprocess.run(["docker", "compose", "exec", "-T", "app", "python", "-c",
+                                   "import os;print(len(os.environ.get('APP_TOKEN','')))"],
+                                  cwd=folder, capture_output=True, text=True, timeout=300).stdout.strip()
+        subprocess.run(["docker", "compose", "down", "--timeout", "1"], cwd=folder, capture_output=True, timeout=300)
+        if label == "interpolated":
+            check("an_added_project_runs_from_cap_with_its_file_emptied",
+                  done.returncode == 0 and left == "APP_TOKEN=\nPORT=80\n" and received == str(len(value)), done)
+        else:
+            check("a_project_that_reads_the_file_itself_gets_it_back",
+                  done.returncode == 1 and left == before and received == str(len(value)), done)
+    cap("start", "--share-file", share)
+
+
 def secret_delivery(name, directory, share, check):
     """Synthetic values only: the owner stores them, a granted program receives them, nothing else does."""
     tool = [sys.executable, "-B", str(ROOT / "deploy" / "cap.py"), "--name", name]
@@ -283,6 +320,7 @@ def secret_delivery(name, directory, share, check):
     cap("revoke", task)
     done = run(task)
     check("revoked_task_receives_nothing", "task_revoked" in done.stderr and not done.stdout, done)
+    new_project(name, directory, share, check, cap, printed)
     remote_client(name, directory, values, manifest, check, cap, printed)
     logs = subprocess.run(["docker", "logs", f"cap-live-{name}-broker"], capture_output=True, text=True)
     audit = subprocess.run(["docker", "exec", f"cap-live-{name}-broker", "python", "-c",
