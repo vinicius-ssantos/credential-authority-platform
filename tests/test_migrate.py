@@ -41,6 +41,30 @@ class MigrateTest(unittest.TestCase):
             with self.assertRaisesRegex(migrate.Skip, "already"):
                 migration.migrate("n", "s")
 
+    def test_recovery_reads_only_the_copies_and_writes_nothing_to_the_cluster(self):
+        with tempfile.TemporaryDirectory() as directory:
+            migration = self.build(directory)
+            listing = "n/s\nn/cap-s\nmcp/cap-repo-research\nkube-system/cap-x\n"
+
+            def run(command, input=None, **kwargs):
+                self.calls.append((command, input))
+                out = listing if "secrets" in command else json.dumps(SECRET) if "get" in command else "task-1\n"
+                return SimpleNamespace(returncode=0, stdout=out)
+
+            migration.run = run
+            migration.perform = lambda *a: self.fail("recovery applies nothing")
+            found = migration.copies()
+            self.assertEqual(found, [("mcp", "cap-repo-research"), ("n", "cap-s")])
+            for namespace, copy in found:
+                self.assertEqual(migration.recover(namespace, copy), 1)
+            read = [c[c.index("secret") + 1] for c, _ in self.calls if c[:3] == ["kubectl", "get", "secret"]]
+            self.assertEqual(read, ["cap-repo-research", "cap-s"])
+            self.assertEqual(list(migration.actions()["actions"]), ["n-s"])
+            self.assertIn((migration.cap + ["secret", "import-json", "repo-research"],
+                           json.dumps({"users_acl": VALUE})), self.calls)
+            with self.assertRaisesRegex(migrate.Skip, "already"):
+                migration.recover("n", "cap-s")
+
     def test_two_secrets_with_one_action_name_are_not_confused(self):
         with tempfile.TemporaryDirectory() as directory:
             migration = self.build(directory)

@@ -30,6 +30,7 @@ import executor  # noqa: E402  (puts lab/ on the path)
 from cap import vault  # noqa: E402
 
 ENDS = "2027-06-30"  # The authorization. A grant never outlives it.
+STAGE_B = ("mcp", "cap-repo-research")
 PER_DAY = 10
 EXCLUDED_NAMESPACES = {"kube-system", "kube-public", "kube-node-lease"}
 
@@ -79,6 +80,24 @@ def variables(entries):
             raise Skip(f"no distinct variable name for {entry}")
         mapping[name] = entry
     return mapping
+
+
+def entries(source):
+    """The mapping and the values of an Opaque Secret that CAP can hold."""
+    if source.get("type") != "Opaque" or not source.get("data"):
+        raise Skip("not an Opaque Secret with entries")
+    mapping = variables(source["data"])
+    if len(mapping) > vault.MAX_NAMES:
+        raise Skip("too many entries")
+    values = {}
+    for name, entry in mapping.items():
+        try:
+            values[name] = base64.b64decode(source["data"][entry], validate=True).decode("utf-8")
+        except ValueError:
+            raise Skip(f"{entry} is not text") from None
+        if not vault.valid_value(values[name]):
+            raise Skip(f"{entry} is empty, has a NUL or is over {vault.MAX_VALUE} bytes")
+    return mapping, values
 
 
 class Skip(Exception):
@@ -134,20 +153,39 @@ class Migration:
             raise Skip("already migrated")
         if self.days() < 1:
             raise Skip("the authorization ended")
-        source = self.get("secret", secret, "--namespace", namespace)
-        if source.get("type") != "Opaque" or not source.get("data"):
-            raise Skip("not an Opaque Secret with entries")
-        mapping = variables(source["data"])
-        if len(mapping) > vault.MAX_NAMES:
-            raise Skip("too many entries")
-        values = {}
-        for name, entry in mapping.items():
-            try:
-                values[name] = base64.b64decode(source["data"][entry], validate=True).decode("utf-8")
-            except ValueError:
-                raise Skip(f"{entry} is not text") from None
-            if not vault.valid_value(values[name]):
-                raise Skip(f"{entry} is empty, has a NUL or is over {vault.MAX_VALUE} bytes")
+        return self.adopt(namespace, secret, self.get("secret", secret, "--namespace", namespace), config, write=True)
+
+    def copies(self):
+        """Names of the `cap-*` Secrets, without reading any Secret's data."""
+        listed = self.call(shlex.split(self.kubectl) + [
+            "get", "secrets", "--all-namespaces", "-o",
+            'jsonpath={range .items[*]}{.metadata.namespace}/{.metadata.name}{"\\n"}{end}'], step="kubectl get")
+        pairs = (tuple(line.partition("/")[::2]) for line in listed.split())
+        return sorted((n, s) for n, s in pairs if s.startswith("cap-") and n not in EXCLUDED_NAMESPACES)
+
+    def recover(self, namespace, copy):
+        """A new instance takes the values from the copy the services use, never from the original Secret."""
+        if (namespace, copy) == STAGE_B:  # Its action and grant are made by vps-owner.sh.
+            source = self.get("secret", copy, "--namespace", namespace)
+            mapping, values = entries(source)
+            self.call(self.cap + ["secret", "import-json", "repo-research"], json.dumps(values), "storing in CAP")
+            return len(mapping)
+        secret = copy.removeprefix("cap-")
+        action = f"{namespace}-{secret}"
+        if not (vault.valid_project(action) and executor.NAME.fullmatch(action)):
+            raise Skip("its name is too long or not usable as a project")
+        config = self.actions()
+        if action in config["actions"]:
+            same(config["actions"][action], namespace, secret)
+            raise Skip("already recovered")
+        if self.days() < 1:
+            raise Skip("the authorization ended")
+        return self.adopt(namespace, secret, self.get("secret", copy, "--namespace", namespace), config, write=False)
+
+    def adopt(self, namespace, secret, source, config, write):
+        """Store the entries, grant their delivery and declare the action; with `write`, make the copy too."""
+        action = f"{namespace}-{secret}"
+        mapping, values = entries(source)
         self.call(self.cap + ["secret", "import-json", action], json.dumps(values), "storing in CAP")
         manifest = self.state / f"{action}.json"
         manifest.write_text(json.dumps({"project": action, "secrets": list(mapping)}), encoding="utf-8")
@@ -158,15 +196,16 @@ class Migration:
             "task": task, "manifest": manifest.name, "directory": ".",
             "command": [sys.executable, "-B", str(HERE / "k8s_secret.py"), "--namespace", namespace, "--secret",
                         f"cap-{secret}", "--kubectl", self.kubectl, *keys]}
-        try:
-            if self.perform(self.state, config, action)["status"] != "done":
-                raise Skip("the action did not apply the copy")
-            copy = self.get("secret", f"cap-{secret}", "--namespace", namespace)
-            if copy.get("data") != source["data"]:
-                raise Skip("the copy differs from the original")
-        except BaseException:
-            self.call(self.cap + ["revoke", task], step="revoking the unused grant")
-            raise
+        if write:
+            try:
+                if self.perform(self.state, config, action)["status"] != "done":
+                    raise Skip("the action did not apply the copy")
+                copy = self.get("secret", f"cap-{secret}", "--namespace", namespace)
+                if copy.get("data") != source["data"]:
+                    raise Skip("the copy differs from the original")
+            except BaseException:
+                self.call(self.cap + ["revoke", task], step="revoking the unused grant")
+                raise
         self.save(config)
         return len(mapping)
 
@@ -220,7 +259,7 @@ def main(argv=None):
     parser.add_argument("--state", default=str(Path.home() / "cap-vps"))
     parser.add_argument("--name", default="vps")
     parser.add_argument("--kubectl", default="sudo -n k3s kubectl")
-    parser.add_argument("command", choices=("plan", "run", "rotate", "renew"))
+    parser.add_argument("command", choices=("plan", "run", "rotate", "renew", "recover"))
     parser.add_argument("targets", nargs="*", help="NAMESPACE/SECRET or all; rotate: NAMESPACE/SECRET ENTRY")
     args = parser.parse_args(argv)
     # vps-owner.sh leaves a docker stand-in here where docker needs sudo.
@@ -248,6 +287,9 @@ def main(argv=None):
             return 1
         print(f"renewed for {migration.days()} days: {', '.join(renewed) or 'nothing'}")
         return 0
+    if args.command == "recover":
+        return report((f"{n}/{s}", lambda n=n, s=s: f"recovered, {migration.recover(n, s)} entries")
+                      for n, s in migration.copies())
     found = migration.plan()
     if args.command == "plan":
         done = migration.actions()["actions"]
@@ -258,18 +300,26 @@ def main(argv=None):
     unknown = [f"{n}/{s}" for n, s in wanted if (n, s) not in found]
     if unknown or not wanted:
         raise SystemExit("cap: name Secrets that a workload uses (see plan), or all: " + " ".join(unknown))
-    failed = 0
-    for namespace, secret in wanted:
-        try:
-            print(f"{namespace}/{secret}: migrated, {migration.migrate(namespace, secret)} entries, copy identical")
-        except Skip as why:
-            print(f"{namespace}/{secret}: NOT migrated: {why}")
-            failed += str(why) != "already migrated"
-        except Exception as problem:  # The type only: a message could quote a value.
-            print(f"{namespace}/{secret}: NOT migrated: {type(problem).__name__}")
-            failed += 1
-    return 1 if failed else 0
+    return report((f"{n}/{s}", lambda n=n, s=s: f"migrated, {migration.migrate(n, s)} entries, copy identical")
+                  for n, s in wanted)
 
+
+def report(steps):
+    """Run each step and say how it went, without ever quoting a value."""
+    failed, seen = 0, 0
+    for label, step in steps:
+        seen += 1
+        verb = "NOT done"
+        try:
+            print(f"{label}: {step()}")
+        except Skip as why:
+            print(f"{label}: {verb}: {why}")
+            failed += not str(why).startswith("already")
+        except Exception as problem:  # The type only: a message could quote a value.
+            print(f"{label}: {verb}: {type(problem).__name__}")
+            failed += 1
+    print(f"{seen} looked at, {failed} failed")
+    return 1 if failed else 0
 
 if __name__ == "__main__":
     sys.exit(main())

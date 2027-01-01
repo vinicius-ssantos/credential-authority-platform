@@ -7,6 +7,7 @@
 #   vps-owner.ps1 -Unlock    after a VPS reboot: asks you to copy the share
 #   vps-owner.ps1 -Backup    asks you to copy the share: brings a backup of CAP to this PC
 #   vps-owner.ps1 -Upgrade   runs the code of main on the existing instance: nothing is destroyed
+#   vps-owner.ps1 -Recover   after a lost share and -Reset: new instance, values from the cap-* Secrets
 #   vps-owner.ps1 -Reset     destroy the instance and its files
 param(
     [string]$Set,
@@ -18,6 +19,7 @@ param(
     [string]$BackupDir = "$env:USERPROFILE\cap-backups",
     [switch]$Reset,
     [switch]$Upgrade,
+    [switch]$Recover,
     [string]$Server = "deploy@100.70.103.115",
     [string]$Key = "$env:USERPROFILE\.ssh\hostinger_platform_deploy",
     [string]$Ssh = "ssh"
@@ -113,15 +115,27 @@ if ($Set) {
     & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh reset"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Reset failed." }
 } else {
-    $sent = Send-Code "test ! -e ~/cap-vps/instance"
-    if ($sent -ne 0) { Stop-Here "Could not send the code. Already set up? Use -Unlock, or -Reset to start over." }
-    & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh setup"
+    $mode = if ($Recover) { "recover" } else { "setup" }
+    $check = if ($Recover) { "true" } else { "test ! -e ~/cap-vps/instance" }
+    if ((Send-Code $check) -ne 0) { Stop-Here "Could not send the code. Already set up? Use -Unlock, or -Reset to start over." }
+    & $Ssh @o -t $Server "bash ~/cap-app/deploy/vps-owner.sh $mode"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Setup failed. Run with -Reset before trying again." }
+    & $Ssh @o $Server "test -e ~/cap-vps/share"
+    if ($Recover -and $LASTEXITCODE -ne 0) {  # The instance already existed: its share was handed out before.
+        Write-Host "Done."; Read-Host "Press Enter to close" | Out-Null; exit 0
+    }
     $share = "$(& $Ssh @o $Server 'cat ~/cap-vps/share')".Trim()
     if ($share -notmatch "^[A-Za-z0-9+/]{43}=$") { Stop-Here "Could not read the share. It is still in ~/cap-vps/share on the VPS." }
     Set-Clipboard $share
     Write-Host "`nThe UNSEAL SHARE is in your clipboard. Save it in Bitwarden now, as 'CAP VPS share'."
-    while ((Read-Host "Type 'saved' once it is saved") -ne "saved") { Set-Clipboard $share }
+    # Proven before the only other copy is deleted: what Bitwarden gives back must be this share.
+    while ($true) {
+        while ((Read-Host "Type 'saved' once it is saved") -ne "saved") { Set-Clipboard $share }
+        Set-Clipboard " "
+        if ((Read-Copied "'CAP VPS share' back from Bitwarden") -ceq $share) { break }
+        Write-Warning "That is not the same share. It is in your clipboard again: fix the Bitwarden item."
+        Set-Clipboard $share
+    }
     Set-Clipboard " "
     & $Ssh @o $Server "rm -f ~/cap-vps/share"
     if ($LASTEXITCODE -ne 0) { Stop-Here "Delete ~/cap-vps/share on the VPS yourself." }
