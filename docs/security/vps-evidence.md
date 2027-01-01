@@ -157,3 +157,18 @@ public gateway was ready. The owner then backed up the instance.
 
 The original Secret keeps the old value: pointing the probe or the gateway back at it restores the old token.
 NOT_TESTED: rotating a value that must also change outside the cluster.
+
+## Recovery after a lost unseal share (2027-01-01 UTC, code at 83656bf)
+
+A backup stopped CAP and the share offered afterwards was refused, so the instance stayed sealed. The services kept
+running from their Secrets. The owner integrated PR 148 and ran, on Windows and the VPS:
+
+- `vps-owner.ps1 -Reset`: instance removed.
+- `vps-owner.ps1 -Recover`: new instance; 17 `cap-*` Secrets recovered, 0 failed. The new share was given back from
+  the password manager, matched, and only then was its VPS copy deleted.
+- `vps-owner.ps1 -Backup`: backed up, unlocked again and the backup copied to the owner's computer.
+
+The original Secrets were not read. The audit history and grants of the old instance are lost, and its backups cannot
+be opened. The cause of the refusal is not established.
+
+NOT_TESTED: executing any action on the new instance (a rotation or a renewal).
