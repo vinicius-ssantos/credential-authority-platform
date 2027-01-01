@@ -83,6 +83,15 @@ anything else, change or delete an original Secret, or restart or repoint a work
 **After a run** the owner makes a backup (`vps-owner.ps1 -Backup`). The originals stay until the owner removes
 them: pointing a service back restores it without CAP.
 
+## Recovery after a lost share (owner only)
+
+A lost share makes the instance and its backups unreadable. The services keep running from the `cap-*` Secrets.
+**The owner alone** runs `vps-owner.ps1 -Reset` and then `vps-owner.ps1 -Recover`, which creates a new instance and
+runs `deploy/migrate.py recover`: it reads the `cap-*` Secrets and no original, stores their entries, grants their
+delivery, declares their actions and writes nothing to the cluster. No agent runs either. A value stored in CAP and
+never applied to its Secret is not recovered. `deploy/migrate.py run` is not used for recovery: for a service not yet
+repointed it would overwrite the copy with the original's old value.
+
 ## Risks the owner accepts
 
 - The VPS is shared. Anything there with root or Docker access can read every value CAP delivers or holds open.

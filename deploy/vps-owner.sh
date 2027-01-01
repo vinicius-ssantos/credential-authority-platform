@@ -4,6 +4,7 @@
 #   set     store one of the two values, read from stdin
 #   unlock  after a reboot: unseal with the share the .ps1 just placed
 #   backup  stop, write backup.tar, start again with the share the .ps1 just placed
+#   recover after a lost share and a reset: a new instance that takes its values from the cap-* Secrets
 #   upgrade run the code just sent on the existing instance: no value or share is needed
 #   reset   destroy the instance and its files
 set -u
@@ -16,12 +17,16 @@ if ! docker info >/dev/null 2>&1; then
 export PATH="$D/bin:$PATH"
 PY=$D/venv/bin/python
 cap(){ "$PY" -B "$HERE/cap.py" --name "$N" "$@"; }
-case ${1:-} in
-setup)
+MODE=${1:-}
+case $MODE in
+setup|recover)
+  if [ "$MODE" = recover ] && [ -e "$D/instance" ]; then  # Again, for what did not make it the first time.
+    "$PY" -B "$HERE/migrate.py" --state "$D" --name "$N" recover; exit 0; fi
   [ -e "$D/instance" ] && die "already set up (use unlock, or reset to start over)"
   [ -x "$PY" ] || python3 -m venv "$D/venv" || die "python venv"
   "$PY" -m pip install --quiet PyJWT==2.15.0 cryptography==50.0.1 || die "pip"
   days=$(( ($(date -d 2027-06-30 +%s) - $(date +%s)) / 86400 )); [ "$days" -ge 1 ] || die "the authorization ended"
+  [ "$days" -le 90 ] || days=90  # A standing grant lasts at most 90 days.
   touch "$D/instance"
   echo "Creating the instance (a few minutes)..."
   cap init --share-file "$D/share" >/dev/null || die "init"
@@ -34,6 +39,11 @@ setup)
   args=""; for k in $KEYS; do args="$args,\"--key\",\"$k\""; done
   printf '{"identity":"identity.json","server":"127.0.0.1:18443","actions":{"%s":{"task":"%s","manifest":"cap.json","directory":".","command":["%s","-B","%s","--namespace","mcp","--secret","cap-repo-research","--deployment","repo-research-sidecar","--kubectl","sudo -n k3s kubectl"%s]}}}\n' \
     $PROJECT "$task" "$PY" "$HERE/k8s_secret.py" "$args" > actions.json
+  if [ "$MODE" = recover ]; then
+    # Exit 0 even when a Secret fails: the share of this instance must still reach the owner.
+    if "$PY" -B "$HERE/migrate.py" --state "$D" --name "$N" recover; then echo "DONE: recovered from the cap-* Secrets."
+    else echo "WARNING: not everything was recovered (see above). After saving the share, run -Recover again."; fi
+    exit 0; fi
   echo "Now the two values. Paste each one and press Enter; nothing is shown."
   for k in $KEYS; do
     until cap secret set $PROJECT "$k" >/dev/null; do echo "Try $k again (Ctrl+C gives up)."; done
@@ -59,5 +69,5 @@ upgrade)
   echo "DONE: the broker runs the new code" ;;
 reset)
   [ -x "$PY" ] && cap destroy --yes; rm -rf "$D"; echo "DONE: removed" ;;
-*) die "setup, set, unlock, backup, upgrade or reset" ;;
+*) die "setup, recover, set, unlock, backup, upgrade or reset" ;;
 esac
