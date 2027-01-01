@@ -315,6 +315,31 @@ class PolicyAdministrationTest(unittest.TestCase):
             self.assertEqual(caught.exception.reason, "policy_unavailable")
 
 
+class VerifyTest(StateTest):
+    def task(self, **over):
+        return dict({"id": "t", "principal": "p", "project": "a", "environment": "lab",
+                     "operations": ["identity.verify"], "repository_ids": [], "expires_at": 100,
+                     "max_operations": 0, "revoked": False}, **over)
+
+    def test_needs_a_listing_task_and_no_budget(self):
+        binding = {"subject": "p", "project": "a", "environment": "lab"}
+        request = parse_request({"operation": "identity.verify"})
+        self.assertTrue(valid_task(self.task()))
+        self.assertEqual(authorize({"tasks": [self.task()]}, binding, "t", request, 0, 1), {})
+        for over, reason in (({"revoked": True}, "task_revoked"), ({"principal": "q"}, "task_not_delegated")):
+            self.assertEqual(self.reason(lambda: authorize(
+                {"tasks": [self.task(**over)]}, binding, "t", request, 0, 1)), reason)
+        self.assertEqual(self.reason(lambda: parse_request(
+            {"operation": "identity.verify", "repository_id": 1})), "invalid_request")
+
+    def test_verification_consumes_the_assertion_and_not_the_budget(self):
+        self.state.record(dict(accepted("v"), event="verified"))
+        self.assertTrue(self.state.seen("i", "v"))
+        self.assertEqual(used({"tasks": [self.task()]}, "t", self.audit.entries(), 1), 0)
+        self.state.reconcile()
+        self.assertTrue(self.state.seen("i", "v"))
+
+
 class CatalogTest(unittest.TestCase):
     def test_every_operation_is_read_only_and_matches_the_requests_made(self):
         calls = []

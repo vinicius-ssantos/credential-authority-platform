@@ -20,6 +20,8 @@ SECRET_OPERATION = "secrets.read"
 # Delivery of a short-lived installation token to a program: the one case where a provider token leaves the broker.
 TOKEN_OPERATION = "token.issue"
 TOKEN_PERMISSIONS = {"contents:read", "issues:read"}  # Read only. A write needs its own rule first.
+# Answers who the caller is. It reads nothing, reaches no provider, vault or database, and uses no budget.
+VERIFY_OPERATION = "identity.verify"
 _SEGMENT = re.compile(r"[A-Za-z0-9_.-]+")
 _NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
 TASK_FIELDS = {"id", "principal", "project", "environment", "operations", "repository_ids", "expires_at",
@@ -36,7 +38,7 @@ def valid_task(task):
     if not (isinstance(task, dict) and set(task) - {"databases", "secrets", "per_day", "token_permissions"} == TASK_FIELDS
             and isinstance(task["operations"], list) and task["operations"]
             and all(isinstance(o, str) and (o in CATALOG or o in DATABASE_CATALOG
-                                          or o in (SECRET_OPERATION, TOKEN_OPERATION)) for o in task["operations"])
+                                          or o in (SECRET_OPERATION, TOKEN_OPERATION, VERIFY_OPERATION)) for o in task["operations"])
             and isinstance(task["repository_ids"], list)):
         return False
     # Each kind of operation names its own targets, and a task without that kind names none.
@@ -144,6 +146,10 @@ def parse_request(request):
                 or not all(valid_name(n) for n in names) or not distinct(names)):
             raise Deny("invalid_request", 400)
         return request
+    if operation == VERIFY_OPERATION:
+        if set(request) != {"operation"}:
+            raise Deny("invalid_request", 400)
+        return request
     if operation == TOKEN_OPERATION:  # The task fixes the permissions: the request cannot name any.
         if set(request) != {"operation", "repository_id"} or type(request["repository_id"]) is not int:
             raise Deny("invalid_request", 400)
@@ -180,6 +186,8 @@ def authorize(policy, binding, task_id, request, used, now):
         raise Deny("task_expired")
     if request["operation"] not in task["operations"]:
         raise Deny("operation_not_granted")
+    if request["operation"] == VERIFY_OPERATION:  # No target to check and nothing to count.
+        return {}
     database = request["operation"] in DATABASE_CATALOG
     if database and request["database"] not in task["databases"]:
         raise Deny("database_not_granted")
